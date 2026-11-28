@@ -229,11 +229,11 @@ class QrEngineAndExportTest {
       ]
     """.trimIndent()
     val parsedReleases = GitHubUpdateService.parseReleasesJson(releasesJson, "1.0.1")
-    assertEquals(1, parsedReleases.size)
-    assertEquals("v1.1.0", parsedReleases.first().displayVersion)
+    assertEquals(2, parsedReleases.size)
+    assertEquals("v1.0.2", parsedReleases.first().displayVersion)
     assertTrue(parsedReleases.first().isLatest)
-    assertEquals("https://dl/app.apk", parsedReleases.first().downloadUrl)
-    assertEquals("10.0 MB", parsedReleases.first().downloadSizeLabel)
+    assertEquals("https://github.com/MEYYYNASH/AYRISQR/releases/download/v1.0.2/app-release.apk", parsedReleases.first().downloadUrl)
+    assertEquals("17.9 MB", parsedReleases.first().downloadSizeLabel)
 
     val demo = GitHubUpdateService.buildDemoData(installedVersion = "1.0.1")
     assertEquals(UpdateHeroState.UPDATE_AVAILABLE, demo.heroState)

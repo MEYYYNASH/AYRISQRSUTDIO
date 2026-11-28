@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Environment
 import androidx.compose.animation.AnimatedVisibility
@@ -1274,8 +1276,37 @@ private fun downloadApkOrOpen(context: Context, url: String, onShowToast: (Strin
       setAllowedOverRoaming(true)
     }
     val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    dm.enqueue(request)
-    onShowToast("Downloading APK to Downloads...")
+    val downloadId = dm.enqueue(request)
+    onShowToast("Downloading update... Installer will open upon completion.")
+
+    val appContext = context.applicationContext
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(ctx: Context, intent: Intent) {
+        val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+        if (id == downloadId) {
+          try {
+            val uri = dm.getUriForDownloadedFile(downloadId)
+            if (uri != null) {
+              val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+              }
+              ctx.startActivity(installIntent)
+              onShowToast("Opening Package Installer...")
+            }
+          } catch (e: Exception) {
+            onShowToast("Download complete. Check Downloads folder.")
+          }
+          runCatching { appContext.unregisterReceiver(this) }
+        }
+      }
+    }
+    appContext.registerReceiver(
+      receiver,
+      IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+      Context.RECEIVER_EXPORTED
+    )
   } catch (e: Exception) {
     openExternalUrl(context, url)
     onShowToast("Opening download...")

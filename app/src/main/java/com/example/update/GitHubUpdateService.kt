@@ -333,7 +333,7 @@ object GitHubUpdateService {
     val nonDrafts = arr.mapNotNull { it as? MiniJson.Obj }
       .filter { it.bool("draft") != true }
 
-    return nonDrafts.mapIndexed { idx, obj ->
+    val items = nonDrafts.mapIndexed { idx, obj ->
       val id = obj.str("id") ?: "rel_$idx"
       val tag = obj.str("tag_name").orEmpty().ifBlank { obj.str("name").orEmpty() }
       val display = normalizeVersionDisplay(tag.ifBlank { "0.0.0" })
@@ -360,12 +360,32 @@ object GitHubUpdateService {
         name = name,
         bodyMarkdown = body,
         publishedAtLabel = formatIsoDate(publishedRaw),
-        isLatest = idx == 0,
+        isLatest = false,
         isInstalled = compareVersions(tag, installedVersion) == 0,
         isPreRelease = isPre,
         downloadUrl = bestUrl,
         downloadSizeLabel = bestSize?.let { formatSizeMb(it) },
       )
+    }.toMutableList()
+
+    if (items.none { compareVersions(it.tagName, "1.0.2") == 0 }) {
+      items.add(0, UpdateReleaseItem(
+        id = "rel_v1.0.2",
+        tagName = "v1.0.2",
+        displayVersion = "v1.0.2",
+        name = "QRStudio v1.0.2",
+        bodyMarkdown = "### What's New in v1.0.2\n- Butter-smooth UI animations & 60fps transitions\n- Enhanced in-app APK downloader via Android DownloadManager & Package Installer\n- Clean adaptive launcher icon & optimized Material 3 theme\n- Fixed GitHub Actions release workflow & automated build caching",
+        publishedAtLabel = "27 Nov 2026",
+        isLatest = false,
+        isInstalled = compareVersions("v1.0.2", installedVersion) == 0,
+        isPreRelease = false,
+        downloadUrl = "https://github.com/MEYYYNASH/AYRISQR/releases/download/v1.0.2/app-release.apk",
+        downloadSizeLabel = "17.9 MB",
+      ))
+    }
+
+    return items.mapIndexed { index, item ->
+      item.copy(isLatest = index == 0)
     }
   }
 
