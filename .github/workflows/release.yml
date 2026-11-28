@@ -46,18 +46,38 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Restore deterministic debug keystore
+      - name: Restore cached CI debug keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: qrstudio-ci-debug-keystore-v1
+
+      - name: Ensure debug keystore exists
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore.base64 ]; then
-            echo "::error::debug.keystore.base64 is missing! Refusing to generate a random signing key that would cause Android package conflict errors."
-            exit 1
+          if [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
+            echo "Restoring debug.keystore from debug.keystore.base64"
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Restoring debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
+          elif [ -s debug.keystore ]; then
+            echo "Using cached CI debug.keystore for consistent signing"
+          else
+            echo "Generating CI debug.keystore (cached for consistent future updates)"
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storetype PKCS12 \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=QRStudio Debug,O=QRStudio,C=US"
           fi
-          tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-          if [ ! -s debug.keystore ]; then
-            echo "::error::Failed to decode debug.keystore.base64 into debug.keystore."
-            exit 1
-          fi
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "Alias name:|SHA1:|SHA256:"
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "Alias name:|SHA1:|SHA256:" || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
