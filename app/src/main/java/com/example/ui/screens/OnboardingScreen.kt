@@ -84,10 +84,9 @@ import androidx.compose.ui.unit.sp
 import com.example.model.QrDesignConfig
 import com.example.model.QrLogoPreset
 import com.example.model.QrPixelStyle
-import com.example.qr.QrEngine
-import com.example.ui.components.QrMatrixCanvas
 import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
+import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.components.qrSharedBounds
 import com.example.ui.components.qrSharedElement
@@ -244,15 +243,19 @@ fun OnboardingScreen(
           .widthIn(max = 520.dp)
           .fillMaxWidth(),
       ) { pageIdx ->
-        val pageOffset = abs(pagerState.getOffsetDistanceInPages(pageIdx)).coerceIn(0f, 1f)
-        val cardScale = if (reducedMotion) 1f else 1f - (pageOffset * 0.065f)
-        val cardAlpha = if (reducedMotion) 1f else 1f - (pageOffset * 0.35f)
-        val parallaxX = if (reducedMotion) 0f else pagerState.getOffsetDistanceInPages(pageIdx) * -28f
+        val parallaxProvider: () -> Float = remember(pagerState, pageIdx, reducedMotion) {
+          {
+            if (reducedMotion) 0f else pagerState.getOffsetDistanceInPages(pageIdx) * -28f
+          }
+        }
 
         Box(
           modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
+              val pageOffset = abs(pagerState.getOffsetDistanceInPages(pageIdx)).coerceIn(0f, 1f)
+              val cardScale = if (reducedMotion) 1f else 1f - (pageOffset * 0.065f)
+              val cardAlpha = if (reducedMotion) 1f else 1f - (pageOffset * 0.35f)
               scaleX = cardScale
               scaleY = cardScale
               alpha = cardAlpha
@@ -262,14 +265,14 @@ fun OnboardingScreen(
           when (pageIdx) {
             0 -> OnboardingCreateShowcase(
               isActive = currentPage == 0,
-              parallaxX = parallaxX,
+              parallaxProvider = parallaxProvider,
             )
             1 -> OnboardingScanShowcase(
               isActive = currentPage == 1,
-              parallaxX = parallaxX,
+              parallaxProvider = parallaxProvider,
             )
             else -> OnboardingExportShowcase(
-              parallaxX = parallaxX,
+              parallaxProvider = parallaxProvider,
             )
           }
         }
@@ -477,7 +480,7 @@ fun OnboardingScreen(
 @Composable
 private fun OnboardingCreateShowcase(
   isActive: Boolean,
-  parallaxX: Float,
+  parallaxProvider: () -> Float,
 ) {
   val palette = qrPalette
   val reducedMotion = isReducedMotion
@@ -498,7 +501,6 @@ private fun OnboardingCreateShowcase(
     }
   }
 
-  val matrix = remember { QrEngine.encode("https://qrstudio.app", true) }
   val activeStyle = styles[styleIdx]
   val accentInt = palette.accent.toArgb().toLong() and 0xFFFFFFFFL
   val design = remember(styleIdx, accentInt) {
@@ -529,30 +531,18 @@ private fun OnboardingCreateShowcase(
         color = Color.White,
         modifier = Modifier
           .size(196.dp)
-          .graphicsLayer { translationX = parallaxX }
+          .graphicsLayer { translationX = parallaxProvider() }
           .border(1.dp, palette.line.copy(alpha = 0.5f), RoundedCornerShape(22.dp)),
       ) {
         Box(
           modifier = Modifier.fillMaxSize().padding(14.dp),
           contentAlignment = Alignment.Center,
         ) {
-          AnimatedContent(
-            targetState = design,
-            transitionSpec = {
-              val dur = if (reducedMotion) 0 else 280
-              (fadeIn(tween(dur)) + scaleIn(tween(dur), initialScale = 0.94f)) togetherWith
-                fadeOut(tween(dur / 2))
-            },
-            label = "onboardQrMorph",
-          ) { d ->
-            if (matrix != null) {
-              QrMatrixCanvas(
-                matrix = matrix,
-                design = d,
-                modifier = Modifier.fillMaxSize(),
-              )
-            }
-          }
+          QrThumbnail(
+            payload = "https://qrstudio.app",
+            design = design,
+            size = 168.dp,
+          )
         }
       }
 
@@ -569,16 +559,8 @@ private fun OnboardingCreateShowcase(
       ) {
         styles.forEachIndexed { idx, item ->
           val selected = idx == styleIdx
-          val bg by animateColorAsState(
-            targetValue = if (selected) palette.accent else Color.Transparent,
-            animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
-            label = "styleChipBg",
-          )
-          val fg by animateColorAsState(
-            targetValue = if (selected) Color.White else palette.muted,
-            animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
-            label = "styleChipFg",
-          )
+          val bg = if (selected) palette.accent else Color.Transparent
+          val fg = if (selected) Color.White else palette.muted
           Box(
             modifier = Modifier
               .weight(1f)
@@ -610,22 +592,17 @@ private fun OnboardingCreateShowcase(
 @Composable
 private fun OnboardingScanShowcase(
   isActive: Boolean,
-  parallaxX: Float,
+  parallaxProvider: () -> Float,
 ) {
   val palette = qrPalette
-  val reducedMotion = isReducedMotion
-  val inf = rememberInfiniteTransition(label = "onboardScan")
-  val scanProgress by inf.animateFloat(
-    initialValue = 0.08f,
-    targetValue = 0.92f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 2000, easing = EaseOutEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "onboardScanY",
-  )
-
-  val matrix = remember { QrEngine.encode("WIFI:T:WPA;S:QRStudio;P:FastScan;;", false) }
+  val scanDesign = remember {
+    QrDesignConfig(
+      foregroundColor = 0xFF0F172A,
+      backgroundColor = 0xFFFFFFFF,
+      pixelStyle = QrPixelStyle.ROUNDED,
+      quietZoneModules = 2,
+    )
+  }
 
   Surface(
     shape = RoundedCornerShape(30.dp),
@@ -643,7 +620,7 @@ private fun OnboardingScanShowcase(
       Box(
         modifier = Modifier
           .size(196.dp)
-          .graphicsLayer { translationX = parallaxX },
+          .graphicsLayer { translationX = parallaxProvider() },
         contentAlignment = Alignment.Center,
       ) {
         // Subtle inner QR silhouette inside scanner reticle
@@ -652,94 +629,22 @@ private fun OnboardingScanShowcase(
             .size(134.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(Color.White.copy(alpha = 0.95f))
-            .padding(12.dp),
+            .padding(10.dp),
+          contentAlignment = Alignment.Center,
         ) {
-          if (matrix != null) {
-            QrMatrixCanvas(
-              matrix = matrix,
-              design = QrDesignConfig(
-                foregroundColor = 0xFF0F172A,
-                backgroundColor = 0xFFFFFFFF,
-                pixelStyle = QrPixelStyle.ROUNDED,
-                quietZoneModules = 1,
-              ),
-              modifier = Modifier.fillMaxSize(),
-            )
-          }
-        }
-
-        // Precision corner brackets + smooth sweeping beam
-        val accent = palette.accent
-        val yFraction = if (reducedMotion || !isActive) 0.5f else scanProgress
-        Canvas(modifier = Modifier.fillMaxSize()) {
-          val strokePx = 3.5.dp.toPx()
-          val arm = 30.dp.toPx()
-          val r = 12.dp.toPx()
-
-          // Top-left
-          drawPath(
-            Path().apply {
-              moveTo(0f, arm)
-              lineTo(0f, r)
-              quadraticTo(0f, 0f, r, 0f)
-              lineTo(arm, 0f)
-            },
-            color = Color.White,
-            style = Stroke(strokePx, cap = StrokeCap.Round),
-          )
-          // Top-right
-          drawPath(
-            Path().apply {
-              moveTo(size.width - arm, 0f)
-              lineTo(size.width - r, 0f)
-              quadraticTo(size.width, 0f, size.width, r)
-              lineTo(size.width, arm)
-            },
-            color = Color.White,
-            style = Stroke(strokePx, cap = StrokeCap.Round),
-          )
-          // Bottom-left
-          drawPath(
-            Path().apply {
-              moveTo(0f, size.height - arm)
-              lineTo(0f, size.height - r)
-              quadraticTo(0f, size.height, r, size.height)
-              lineTo(arm, size.height)
-            },
-            color = Color.White,
-            style = Stroke(strokePx, cap = StrokeCap.Round),
-          )
-          // Bottom-right
-          drawPath(
-            Path().apply {
-              moveTo(size.width - arm, size.height)
-              lineTo(size.width - r, size.height)
-              quadraticTo(size.width, size.height, size.width, size.height - r)
-              lineTo(size.width, size.height - arm)
-            },
-            color = Color.White,
-            style = Stroke(strokePx, cap = StrokeCap.Round),
-          )
-
-          val yPos = size.height * yFraction
-          drawRect(
-            brush = Brush.verticalGradient(
-              listOf(Color.Transparent, accent.copy(alpha = 0.34f), Color.Transparent),
-              startY = yPos - 18.dp.toPx(),
-              endY = yPos + 18.dp.toPx(),
-            ),
-            topLeft = Offset(8.dp.toPx(), yPos - 18.dp.toPx()),
-            size = Size(size.width - 16.dp.toPx(), 36.dp.toPx()),
-          )
-          drawRoundRect(
-            brush = Brush.horizontalGradient(
-              listOf(Color.Transparent, accent, Color.White, accent, Color.Transparent),
-            ),
-            topLeft = Offset(8.dp.toPx(), yPos - 1.5.dp.toPx()),
-            size = Size(size.width - 16.dp.toPx(), 3.dp.toPx()),
-            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+          QrThumbnail(
+            payload = "WIFI:T:WPA;S:QRStudio;P:FastScan;;",
+            design = scanDesign,
+            size = 114.dp,
           )
         }
+
+        // Isolated scan beam overlay so animation never recomposes the QR card
+        OnboardingScanBeamOverlay(
+          accent = palette.accent,
+          isActive = isActive,
+          modifier = Modifier.fillMaxSize(),
+        )
       }
 
       Spacer(Modifier.height(18.dp))
@@ -772,16 +677,77 @@ private fun OnboardingScanShowcase(
   }
 }
 
+@Composable
+private fun OnboardingScanBeamOverlay(
+  accent: Color,
+  isActive: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val reducedMotion = isReducedMotion
+  val inf = rememberInfiniteTransition(label = "onboardScan")
+  val scanProgressState = inf.animateFloat(
+    initialValue = 0.08f,
+    targetValue = 0.92f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 2000, easing = EaseOutEasing),
+      repeatMode = RepeatMode.Reverse,
+    ),
+    label = "onboardScanY",
+  )
+  val path = remember { Path() }
+
+  Canvas(modifier = modifier) {
+    val strokePx = 3.5.dp.toPx()
+    val arm = 30.dp.toPx()
+    val r = 12.dp.toPx()
+
+    path.reset()
+    path.moveTo(0f, arm); path.lineTo(0f, r); path.quadraticTo(0f, 0f, r, 0f); path.lineTo(arm, 0f)
+    path.moveTo(size.width - arm, 0f); path.lineTo(size.width - r, 0f); path.quadraticTo(size.width, 0f, size.width, r); path.lineTo(size.width, arm)
+    path.moveTo(0f, size.height - arm); path.lineTo(0f, size.height - r); path.quadraticTo(0f, size.height, r, size.height); path.lineTo(arm, size.height)
+    path.moveTo(size.width - arm, size.height); path.lineTo(size.width - r, size.height); path.quadraticTo(size.width, size.height, size.width, size.height - r); path.lineTo(size.width, size.height - arm)
+    drawPath(path, color = Color.White, style = Stroke(strokePx, cap = StrokeCap.Round))
+
+    val yFraction = if (reducedMotion || !isActive) 0.5f else scanProgressState.value
+    val yPos = size.height * yFraction
+    drawRect(
+      brush = Brush.verticalGradient(
+        listOf(Color.Transparent, accent.copy(alpha = 0.34f), Color.Transparent),
+        startY = yPos - 18.dp.toPx(),
+        endY = yPos + 18.dp.toPx(),
+      ),
+      topLeft = Offset(8.dp.toPx(), yPos - 18.dp.toPx()),
+      size = Size(size.width - 16.dp.toPx(), 36.dp.toPx()),
+    )
+    drawRoundRect(
+      brush = Brush.horizontalGradient(
+        listOf(Color.Transparent, accent, Color.White, accent, Color.Transparent),
+      ),
+      topLeft = Offset(8.dp.toPx(), yPos - 1.5.dp.toPx()),
+      size = Size(size.width - 16.dp.toPx(), 3.dp.toPx()),
+      cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+    )
+  }
+}
+
 /**
  * Slide 3: Clean Organize & Export showcase with crisp balanced format pills.
  */
 @Composable
 private fun OnboardingExportShowcase(
-  parallaxX: Float,
+  parallaxProvider: () -> Float,
 ) {
   val palette = qrPalette
-  val matrix = remember { QrEngine.encode("https://qrstudio.app/export", true) }
   val accentInt = palette.accent.toArgb().toLong() and 0xFFFFFFFFL
+  val exportDesign = remember(accentInt) {
+    QrDesignConfig(
+      foregroundColor = accentInt,
+      backgroundColor = 0xFFFFFFFF,
+      pixelStyle = QrPixelStyle.ROUNDED,
+      logoPreset = QrLogoPreset.STAR,
+      quietZoneModules = 2,
+    )
+  }
 
   Surface(
     shape = RoundedCornerShape(30.dp),
@@ -801,7 +767,7 @@ private fun OnboardingExportShowcase(
         color = palette.background,
         modifier = Modifier
           .size(196.dp)
-          .graphicsLayer { translationX = parallaxX },
+          .graphicsLayer { translationX = parallaxProvider() },
       ) {
         Box(
           modifier = Modifier.fillMaxSize().padding(18.dp),
@@ -814,20 +780,12 @@ private fun OnboardingExportShowcase(
               .fillMaxSize()
               .qrCardElevation(RoundedCornerShape(18.dp), 8.dp),
           ) {
-            Box(modifier = Modifier.padding(14.dp), contentAlignment = Alignment.Center) {
-              if (matrix != null) {
-                QrMatrixCanvas(
-                  matrix = matrix,
-                  design = QrDesignConfig(
-                    foregroundColor = accentInt,
-                    backgroundColor = 0xFFFFFFFF,
-                    pixelStyle = QrPixelStyle.ROUNDED,
-                    logoPreset = QrLogoPreset.STAR,
-                    quietZoneModules = 1,
-                  ),
-                  modifier = Modifier.fillMaxSize(),
-                )
-              }
+            Box(modifier = Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
+              QrThumbnail(
+                payload = "https://qrstudio.app/export",
+                design = exportDesign,
+                size = 140.dp,
+              )
             }
           }
         }

@@ -267,16 +267,8 @@ fun QrExportStyleCustomizer(
       ) {
         ExportStyleTab.entries.forEach { tab ->
           val selected = activeTab == tab
-          val pillBg by animateColorAsState(
-            targetValue = if (selected) palette.accent else Color.Transparent,
-            animationSpec = tween(if (reducedMotion) 0 else 200, easing = EaseOutEasing),
-            label = "exportStyleTabBg",
-          )
-          val pillFg by animateColorAsState(
-            targetValue = if (selected) Color.White else palette.muted,
-            animationSpec = tween(if (reducedMotion) 0 else 200, easing = EaseOutEasing),
-            label = "exportStyleTabFg",
-          )
+          val pillBg = if (selected) palette.accent else Color.Transparent
+          val pillFg = if (selected) Color.White else palette.muted
           Row(
             modifier = Modifier
               .weight(1f)
@@ -306,16 +298,8 @@ fun QrExportStyleCustomizer(
       }
 
       // Tab Content
-      AnimatedContent(
-        targetState = activeTab,
-        transitionSpec = {
-          val dur = if (reducedMotion) 0 else 180
-          fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
-        },
-        label = "exportStyleContent",
-      ) { tab ->
-        when (tab) {
-          ExportStyleTab.COLORS -> {
+      when (activeTab) {
+        ExportStyleTab.COLORS -> {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
               // Curated high-contrast color pairs
               LazyRow(
@@ -522,7 +506,6 @@ fun QrExportStyleCustomizer(
                         .fillMaxWidth()
                         .testTag("export_frame_badge_input"),
                     )
-                  }
                 }
               }
             }
@@ -788,20 +771,16 @@ private fun ColorSwatchSection(
       items(swatches, key = { it.toArgb() }) { swatch ->
         val argb = swatch.toArgb().toLong() and 0xFFFFFFFFL
         val selected = argb == selectedColor
-        val scale by animateFloatAsState(
-          targetValue = if (selected) 1.14f else 1f,
-          animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.65f, stiffness = 480f),
-          label = "exportSwatchScale",
-        )
-        val checkTint = if (QrReadabilityChecker.contrastRatio(0xFFFFFFFF.toInt(), argb.toInt()) >= 3.5) {
-          Color.White
-        } else {
-          Color(0xFF0F172A)
+        val checkTint = remember(argb) {
+          if (QrReadabilityChecker.contrastRatio(0xFFFFFFFF.toInt(), argb.toInt()) >= 3.5) {
+            Color.White
+          } else {
+            Color(0xFF0F172A)
+          }
         }
         Box(
           modifier = Modifier
-            .size(32.dp)
-            .scale(scale)
+            .size(if (selected) 35.dp else 32.dp)
             .clip(CircleShape)
             .background(swatch)
             .border(

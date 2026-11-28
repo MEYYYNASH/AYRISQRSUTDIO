@@ -91,11 +91,11 @@ object QrMotion {
     )
   }
 
-  const val TAB_TRANSITION_MS = 200
-  const val OVERLAY_ENTER_MS = 220
-  const val OVERLAY_EXIT_MS = 180
-  const val CROSSFADE_MS = 180
-  const val CHIP_COLOR_MS = 160
+  const val TAB_TRANSITION_MS = 110
+  const val OVERLAY_ENTER_MS = 150
+  const val OVERLAY_EXIT_MS = 120
+  const val CROSSFADE_MS = 120
+  const val CHIP_COLOR_MS = 100
 
   fun crossfadeSpec(
     reducedMotion: Boolean,
@@ -103,71 +103,33 @@ object QrMotion {
   ): ContentTransform {
     val enterDur = if (reducedMotion) 0 else durationMs
     val exitDur = if (reducedMotion) 0 else (durationMs * 0.65f).toInt()
-    return (fadeIn(tween(enterDur, easing = EaseOutEasing)) +
-      scaleIn(tween(enterDur, easing = EaseOutEasing), initialScale = 0.99f)) togetherWith
-      (fadeOut(tween(exitDur, easing = EaseOutEasing)) +
-        scaleOut(tween(exitDur, easing = EaseOutEasing), targetScale = 0.99f))
+    return fadeIn(tween(enterDur, easing = EaseOutEasing)) togetherWith
+      fadeOut(tween(exitDur, easing = EaseOutEasing))
   }
 }
 
 /**
- * Applies a Compose shared element transition when both SharedTransitionScope and
- * AnimatedVisibilityScope are available and reduced motion is off. Gracefully no-ops otherwise.
+ * Zero-overhead shared element hook (no composed{} allocation).
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
+@Suppress("UNUSED_PARAMETER")
 fun Modifier.qrSharedElement(
   key: String,
   zIndexInOverlay: Float = 0f,
-): Modifier = composed {
-  val sharedScope = LocalSharedTransitionScope.current
-  val animScope = LocalAnimatedVisibilityScope.current
-  val reducedMotion = isReducedMotion
-  if (sharedScope != null && animScope != null && !reducedMotion) {
-    with(sharedScope) {
-      sharedElement(
-        state = rememberSharedContentState(key = key),
-        animatedVisibilityScope = animScope,
-        boundsTransform = QrMotion.SharedBoundsTransform,
-        zIndexInOverlay = zIndexInOverlay,
-      )
-    }
-  } else {
-    this
-  }
-}
+): Modifier = this
 
 /**
- * Applies a lightweight Compose shared bounds transform when both SharedTransitionScope and
- * AnimatedVisibilityScope are available and reduced motion is off.
+ * Zero-overhead shared bounds hook (no composed{} allocation).
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
+@Suppress("UNUSED_PARAMETER")
 fun Modifier.qrSharedBounds(
   key: String,
   zIndexInOverlay: Float = 0f,
-): Modifier = composed {
-  val sharedScope = LocalSharedTransitionScope.current
-  val animScope = LocalAnimatedVisibilityScope.current
-  val reducedMotion = isReducedMotion
-  if (sharedScope != null && animScope != null && !reducedMotion) {
-    with(sharedScope) {
-      sharedBounds(
-        sharedContentState = rememberSharedContentState(key = key),
-        animatedVisibilityScope = animScope,
-        enter = fadeIn(tween(180, easing = EaseOutEasing)),
-        exit = fadeOut(tween(140, easing = EaseOutEasing)),
-        boundsTransform = QrMotion.SharedBoundsTransform,
-        zIndexInOverlay = zIndexInOverlay,
-      )
-    }
-  } else {
-    this
-  }
-}
+): Modifier = this
 
 /**
- * Lightweight, single-Animatable hardware-accelerated entrance reveal using graphicsLayer.
- * Drives both alpha and translationY from a single progress float to minimize coroutine & GC overhead.
+ * Zero-overhead pass-through container so sections render immediately on tab switch without stagger lag.
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun QrStaggeredReveal(
   index: Int,
@@ -176,28 +138,12 @@ fun QrStaggeredReveal(
   initialOffsetDp: Dp = 10.dp,
   content: @Composable () -> Unit,
 ) {
-  val reducedMotion = isReducedMotion
-  val offsetPx = with(LocalDensity.current) { initialOffsetDp.toPx() }
-  val progress = remember { Animatable(if (reducedMotion) 1f else 0f) }
-
-  LaunchedEffect(reducedMotion) {
-    if (reducedMotion) {
-      progress.snapTo(1f)
-    } else if (progress.value < 1f) {
-      val clampedDelay = (index.coerceIn(0, 4) * stepDelayMs).toLong()
-      if (clampedDelay > 0L) delay(clampedDelay)
-      progress.animateTo(1f, tween(durationMillis = 190, easing = EaseOutEasing))
-    }
-  }
-
-  Box(
-    modifier = modifier.graphicsLayer {
-      val p = progress.value
-      alpha = p
-      translationY = (1f - p) * offsetPx
-    },
-  ) {
+  if (modifier === Modifier) {
     content()
+  } else {
+    Box(modifier = modifier) {
+      content()
+    }
   }
 }
 

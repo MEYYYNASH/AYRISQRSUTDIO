@@ -60,13 +60,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,21 +133,20 @@ fun CreateScreen(
   val scope = rememberCoroutineScope()
   var showTypeSearchSheet by remember { mutableStateOf(false) }
 
-  // Collapse island tools when scrolling down, return on scroll up
-  var prevIndex by remember { mutableIntStateOf(0) }
-  var prevOffset by remember { mutableIntStateOf(0) }
-  val scrollTick by remember {
-    derivedStateOf { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-  }
-  LaunchedEffect(scrollTick) {
-    val (idx, off) = scrollTick
-    if (idx > prevIndex || (idx == prevIndex && off > prevOffset + 18)) {
-      onScrollDirectionChanged(false)
-    } else if (idx < prevIndex || (idx == prevIndex && off < prevOffset - 18) || (idx == 0 && off == 0)) {
-      onScrollDirectionChanged(true)
-    }
-    prevIndex = idx
-    prevOffset = off
+  // Collapse island tools when scrolling down, return on scroll up (zero recompositions via snapshotFlow)
+  LaunchedEffect(listState) {
+    var prevIndex = 0
+    var prevOffset = 0
+    snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+      .collect { (idx, off) ->
+        if (idx > prevIndex || (idx == prevIndex && off > prevOffset + 18)) {
+          onScrollDirectionChanged(false)
+        } else if (idx < prevIndex || (idx == prevIndex && off < prevOffset - 18) || (idx == 0 && off == 0)) {
+          onScrollDirectionChanged(true)
+        }
+        prevIndex = idx
+        prevOffset = off
+      }
   }
 
   // Shake offset on validation failure
@@ -240,21 +238,9 @@ fun CreateScreen(
         }
         items(QrType.entries, key = { it.name }) { type ->
           val selected = state.selectedType == type
-          val chipBg by animateColorAsState(
-            targetValue = if (selected) palette.island else palette.card,
-            animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
-            label = "typeChipBg",
-          )
-          val chipFg by animateColorAsState(
-            targetValue = if (selected) Color.White else palette.text,
-            animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
-            label = "typeChipFg",
-          )
-          val iconTint by animateColorAsState(
-            targetValue = if (selected) Color.White else palette.accent,
-            animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
-            label = "typeChipIcon",
-          )
+          val chipBg = if (selected) palette.island else palette.card
+          val chipFg = if (selected) Color.White else palette.text
+          val iconTint = if (selected) Color.White else palette.accent
           Surface(
             shape = RoundedCornerShape(19.dp),
             color = chipBg,
@@ -303,96 +289,87 @@ fun CreateScreen(
           .fillMaxWidth()
           .qrCardElevation(RoundedCornerShape(26.dp), 12.dp),
       ) {
-        AnimatedContent(
-          targetState = state.matrix != null && state.payload.isNotBlank(),
-          transitionSpec = {
-            val dur = if (reducedMotion) 0 else 260
-            (fadeIn(tween(dur, easing = EaseOutEasing)) + scaleIn(tween(dur, easing = EaseOutEasing), initialScale = 0.94f)) togetherWith
-              (fadeOut(tween(dur / 2)) + scaleOut(tween(dur / 2), targetScale = 0.96f))
-          },
-          label = "createQrPreviewSwap",
-        ) { hasQr ->
-          Column(
-            modifier = Modifier.padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-          ) {
-            if (hasQr && state.matrix != null) {
-              QrCodePreviewCard(
-                matrix = state.matrix,
-                design = state.design,
-                maxQrWidth = 220.dp,
-                revealNonce = state.generateAnimationNonce,
-              )
-              state.readability?.let { report ->
-                Spacer(Modifier.height(12.dp))
-                ReadabilityStatusBanner(report = report, isKhmer = isKhmer)
-              }
-              Spacer(Modifier.height(14.dp))
+        val hasQr = state.matrix != null && state.payload.isNotBlank()
+        Column(
+          modifier = Modifier.padding(18.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          if (hasQr && state.matrix != null) {
+            QrCodePreviewCard(
+              matrix = state.matrix,
+              design = state.design,
+              maxQrWidth = 220.dp,
+              revealNonce = state.generateAnimationNonce,
+            )
+            state.readability?.let { report ->
+              Spacer(Modifier.height(12.dp))
+              ReadabilityStatusBanner(report = report, isKhmer = isKhmer)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
               Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                Row(
-                  modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(palette.accent.copy(alpha = 0.14f))
-                    .qrPressFeedback {
-                      onGenerateAndSave {
-                        scope.launch { listState.animateScrollToItem(2) }
-                      }
-                    }
-                    .testTag("create_save_btn"),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.Center,
-                ) {
-                  Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                  Spacer(Modifier.width(6.dp))
-                  Text(strings.saveToHistory, color = palette.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                }
-                Row(
-                  modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(palette.accent)
-                    .qrPressFeedback(onOpenExport)
-                    .testTag("create_export_btn"),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.Center,
-                ) {
-                  Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                  Spacer(Modifier.width(6.dp))
-                  Text(strings.export, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                }
-              }
-            } else {
-              Box(
                 modifier = Modifier
-                  .size(170.dp)
-                  .clip(RoundedCornerShape(22.dp))
-                  .background(palette.background),
-                contentAlignment = Alignment.Center,
+                  .weight(1f)
+                  .height(44.dp)
+                  .clip(CircleShape)
+                  .background(palette.accent.copy(alpha = 0.14f))
+                  .qrPressFeedback {
+                    onGenerateAndSave {
+                      scope.launch { listState.animateScrollToItem(2) }
+                    }
+                  }
+                  .testTag("create_save_btn"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
               ) {
-                Column(
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  modifier = Modifier.padding(16.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.QrCode2,
-                    contentDescription = null,
-                    tint = palette.muted.copy(alpha = 0.5f),
-                    modifier = Modifier.size(48.dp),
-                  )
-                  Spacer(Modifier.height(8.dp))
-                  Text(
-                    text = strings.fillRequiredHint,
-                    color = palette.muted,
-                    fontSize = 12.5.sp,
-                    textAlign = TextAlign.Center,
-                  )
-                }
+                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.saveToHistory, color = palette.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+              }
+              Row(
+                modifier = Modifier
+                  .weight(1f)
+                  .height(44.dp)
+                  .clip(CircleShape)
+                  .background(palette.accent)
+                  .qrPressFeedback(onOpenExport)
+                  .testTag("create_export_btn"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+              ) {
+                Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.export, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          } else {
+            Box(
+              modifier = Modifier
+                .size(170.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(palette.background),
+              contentAlignment = Alignment.Center,
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(16.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.QrCode2,
+                  contentDescription = null,
+                  tint = palette.muted.copy(alpha = 0.5f),
+                  modifier = Modifier.size(48.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                  text = strings.fillRequiredHint,
+                  color = palette.muted,
+                  fontSize = 12.5.sp,
+                  textAlign = TextAlign.Center,
+                )
               }
             }
           }
@@ -418,42 +395,32 @@ fun CreateScreen(
           modifier = Modifier.padding(16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          AnimatedContent(
-            targetState = state.selectedType,
-            transitionSpec = {
-              val dur = if (reducedMotion) 0 else 220
-              fadeIn(tween(dur, easing = EaseOutEasing)) togetherWith fadeOut(tween(dur / 2))
-            },
-            label = "createFormTypeSwap",
-          ) { activeType ->
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                  modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.accent.copy(alpha = 0.14f)),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Icon(activeType.icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                  text = activeType.label(isKhmer),
-                  color = palette.text,
-                  fontSize = 17.sp,
-                  fontWeight = FontWeight.Bold,
-                )
-              }
-
-              QrTypeFormFields(
-                type = activeType,
-                form = state.form,
-                errors = state.fieldErrors,
-                onUpdateForm = onUpdateForm,
-              )
+          val activeType = state.selectedType
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+              modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.accent.copy(alpha = 0.14f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(activeType.icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
             }
+            Spacer(Modifier.width(10.dp))
+            Text(
+              text = activeType.label(isKhmer),
+              color = palette.text,
+              fontSize = 17.sp,
+              fontWeight = FontWeight.Bold,
+            )
           }
+
+          QrTypeFormFields(
+            type = activeType,
+            form = state.form,
+            errors = state.fieldErrors,
+            onUpdateForm = onUpdateForm,
+          )
 
           // Optional QR record name
           QrLabeledInput(

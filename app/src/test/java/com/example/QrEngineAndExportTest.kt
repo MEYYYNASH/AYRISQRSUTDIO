@@ -183,12 +183,12 @@ class QrEngineAndExportTest {
 
   @Test
   fun `update service compares versions picks apk asset and parses github json`() {
-    assertEquals("1.1.4", UpdateConfig.CURRENT_VERSION)
-    assertEquals(8, UpdateConfig.CURRENT_VERSION_CODE)
+    assertEquals("1.1.5", UpdateConfig.CURRENT_VERSION)
+    assertEquals(9, UpdateConfig.CURRENT_VERSION_CODE)
     assertEquals("MEYYYNASH/AYRISQRSUTDIO", UpdateConfig.DEFAULT_REPO)
-    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.4") > 0)
-    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.4", "1.1.4"))
-    assertTrue(GitHubUpdateService.compareVersions("1.1.3", "1.1.4") < 0)
+    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.5") > 0)
+    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.5", "1.1.5"))
+    assertTrue(GitHubUpdateService.compareVersions("1.1.4", "1.1.5") < 0)
 
     val (apkUrl, apkSize) = GitHubUpdateService.pickBestDownloadUrlAndSize(
       assets = listOf(
@@ -446,20 +446,20 @@ class QrEngineAndExportTest {
     val mixedAssets = listOf(
       ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
       ReleaseAsset("app-debug.apk", "https://dl/app-debug.apk", 42_000_000L),
-      ReleaseAsset("QRStudio-v1.1.4.apk", "https://dl/QRStudio-v1.1.4.apk", 44_000_000L),
-      ReleaseAsset("QRStudio-v1.1.4.apk.sha256", "https://dl/QRStudio-v1.1.4.apk.sha256", 86L),
+      ReleaseAsset("QRStudio-v1.1.5.apk", "https://dl/QRStudio-v1.1.5.apk", 44_000_000L),
+      ReleaseAsset("QRStudio-v1.1.5.apk.sha256", "https://dl/QRStudio-v1.1.5.apk.sha256", 86L),
     )
-    val picked = GitHubUpdateService.pickBestAsset(mixedAssets, preferDebug = true, preferredTag = "v1.1.4")
-    assertEquals("QRStudio-v1.1.4.apk", picked?.name)
+    val picked = GitHubUpdateService.pickBestAsset(mixedAssets, preferDebug = true, preferredTag = "v1.1.5")
+    assertEquals("QRStudio-v1.1.5.apk", picked?.name)
 
     val ayrisAssets = listOf(
       ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
-      ReleaseAsset("AYRISQRSUTDIO-v1.1.4.apk", "https://dl/AYRISQRSUTDIO-v1.1.4.apk", 40_000_000L),
-      ReleaseAsset("AYRISQRSUTDIO-v1.1.4.apk.sha256", "https://dl/AYRISQRSUTDIO-v1.1.4.apk.sha256", 92L),
+      ReleaseAsset("AYRISQRSUTDIO-v1.1.5.apk", "https://dl/AYRISQRSUTDIO-v1.1.5.apk", 40_000_000L),
+      ReleaseAsset("AYRISQRSUTDIO-v1.1.5.apk.sha256", "https://dl/AYRISQRSUTDIO-v1.1.5.apk.sha256", 92L),
       ReleaseAsset("output-metadata.json", "https://dl/output-metadata.json", 400L),
       ReleaseAsset("version.json", "https://dl/version.json", 512L),
     )
-    assertEquals("AYRISQRSUTDIO-v1.1.4.apk", GitHubUpdateService.pickBestAsset(ayrisAssets, preferredTag = "v1.1.4")?.name)
+    assertEquals("AYRISQRSUTDIO-v1.1.5.apk", GitHubUpdateService.pickBestAsset(ayrisAssets, preferredTag = "v1.1.5")?.name)
 
     val legacyAssets = listOf(
       ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
@@ -468,12 +468,12 @@ class QrEngineAndExportTest {
     assertEquals("app-debug.apk", GitHubUpdateService.pickBestAsset(legacyAssets, preferDebug = true)?.name)
     assertEquals("app-release.apk", GitHubUpdateService.pickBestAsset(legacyAssets, preferDebug = false)?.name)
 
-    assertEquals("QRStudio-v1.1.4.apk", ApkUpdateDownloader.buildApkFileName("1.1.4"))
-    assertEquals("QRStudio-v1.1.4.apk", ApkUpdateDownloader.buildApkFileName("v1.1.4"))
+    assertEquals("QRStudio-v1.1.5.apk", ApkUpdateDownloader.buildApkFileName("1.1.5"))
+    assertEquals("QRStudio-v1.1.5.apk", ApkUpdateDownloader.buildApkFileName("v1.1.5"))
     assertEquals(
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       ApkUpdateDownloader.parseExpectedSha256(
-        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF  QRStudio-v1.1.4.apk\n",
+        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF  QRStudio-v1.1.5.apk\n",
       ),
     )
   }

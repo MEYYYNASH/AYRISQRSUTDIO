@@ -59,12 +59,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,20 +124,19 @@ fun HistoryScreen(
   val isKhmer = language == AppLanguage.KHMER
   val listState = rememberLazyListState()
 
-  var prevIndex by remember { mutableIntStateOf(0) }
-  var prevOffset by remember { mutableIntStateOf(0) }
-  val scrollTick by remember {
-    derivedStateOf { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-  }
-  LaunchedEffect(scrollTick) {
-    val (idx, off) = scrollTick
-    if (idx > prevIndex || (idx == prevIndex && off > prevOffset + 18)) {
-      onScrollDirectionChanged(false)
-    } else if (idx < prevIndex || (idx == prevIndex && off < prevOffset - 18) || (idx == 0 && off == 0)) {
-      onScrollDirectionChanged(true)
-    }
-    prevIndex = idx
-    prevOffset = off
+  LaunchedEffect(listState) {
+    var prevIndex = 0
+    var prevOffset = 0
+    snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+      .collect { (idx, off) ->
+        if (idx > prevIndex || (idx == prevIndex && off > prevOffset + 18)) {
+          onScrollDirectionChanged(false)
+        } else if (idx < prevIndex || (idx == prevIndex && off < prevOffset - 18) || (idx == 0 && off == 0)) {
+          onScrollDirectionChanged(true)
+        }
+        prevIndex = idx
+        prevOffset = off
+      }
   }
 
   val filtered = remember(allRecords, filter, searchQuery) {
@@ -195,25 +193,16 @@ fun HistoryScreen(
               .background(palette.accent.copy(alpha = 0.14f))
               .padding(horizontal = 12.dp, vertical = 6.dp),
           ) {
-            AnimatedContent(
-              targetState = filter to filtered.size,
-              transitionSpec = {
-                val dur = if (reducedMotion) 0 else 200
-                fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
+            Text(
+              text = when (filter) {
+                HistoryFilter.CREATED -> "${strings.createdFilter} (${filtered.size})"
+                HistoryFilter.SCANNED -> "${strings.scannedFilter} (${filtered.size})"
+                HistoryFilter.FAVORITES -> "${strings.favoritesFilter} (${filtered.size})"
               },
-              label = "historyFilterBadge",
-            ) { (activeFilter, count) ->
-              Text(
-                text = when (activeFilter) {
-                  HistoryFilter.CREATED -> "${strings.createdFilter} ($count)"
-                  HistoryFilter.SCANNED -> "${strings.scannedFilter} ($count)"
-                  HistoryFilter.FAVORITES -> "${strings.favoritesFilter} ($count)"
-                },
-                color = palette.accent,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-              )
-            }
+              color = palette.accent,
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.Bold,
+            )
           }
         }
       }
@@ -263,46 +252,35 @@ fun HistoryScreen(
       }
     }
 
-    AnimatedContent(
-      targetState = filter to filtered.isEmpty(),
-      transitionSpec = { QrMotion.crossfadeSpec(reducedMotion) },
-      label = "historyFilterContentCrossfade",
+    LazyColumn(
+      state = listState,
       modifier = Modifier.weight(1f).fillMaxWidth(),
-    ) { (activeFilter, isEmpty) ->
-      LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 170.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        if (isEmpty) {
-          item {
-            QrStaggeredReveal(index = 0) {
-              HistoryEmptyState(
-                filter = activeFilter,
-                onAction = if (activeFilter == HistoryFilter.SCANNED) onScanQrClick else onCreateQrClick,
-              )
-            }
-          }
-        } else {
-          items(filtered, key = { it.id }) { record ->
-            Box(modifier = Modifier.animateItem()) {
-              HistoryRecordCard(
-                record = record,
-                isKhmer = isKhmer,
-                onOpen = { onOpenRecord(record) },
-                onRename = { renameTarget = record },
-                onEdit = { onEditRecord(record) },
-                onDuplicate = { onDuplicateRecord(record) },
-                onShare = { onShareRecord(record) },
-                onCopy = { onCopyRecord(record) },
-                onAddToCollection = { collectionTarget = record },
-                onToggleFavorite = { onToggleFavorite(record) },
-                onDelete = { deleteTarget = record },
-              )
-            }
-          }
+      contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 170.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      if (filtered.isEmpty()) {
+        item(key = "history_empty") {
+          HistoryEmptyState(
+            filter = filter,
+            onAction = if (filter == HistoryFilter.SCANNED) onScanQrClick else onCreateQrClick,
+          )
+        }
+      } else {
+        items(filtered, key = { it.id }) { record ->
+          HistoryRecordCard(
+            record = record,
+            isKhmer = isKhmer,
+            onOpen = { onOpenRecord(record) },
+            onRename = { renameTarget = record },
+            onEdit = { onEditRecord(record) },
+            onDuplicate = { onDuplicateRecord(record) },
+            onShare = { onShareRecord(record) },
+            onCopy = { onCopyRecord(record) },
+            onAddToCollection = { collectionTarget = record },
+            onToggleFavorite = { onToggleFavorite(record) },
+            onDelete = { deleteTarget = record },
+          )
         }
       }
     }
@@ -412,6 +390,7 @@ private fun HistoryRecordCard(
   val dateStr = remember(record.updatedAt) {
     SimpleDateFormat("MMM d, yyyy • HH:mm", Locale.getDefault()).format(Date(record.updatedAt))
   }
+  val design = remember(record.designJson) { record.designConfig() }
 
   Surface(
     shape = RoundedCornerShape(18.dp),
@@ -427,7 +406,7 @@ private fun HistoryRecordCard(
       modifier = Modifier.padding(12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      QrThumbnail(payload = record.rawPayload, design = record.designConfig(), size = 48.dp)
+      QrThumbnail(payload = record.rawPayload, design = design, size = 48.dp)
       Spacer(Modifier.width(12.dp))
       Column(modifier = Modifier.weight(1f)) {
         Text(record.name, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -501,14 +480,6 @@ private fun HistoryEmptyState(
 ) {
   val palette = qrPalette
   val strings = appStrings
-  val reducedMotion = isReducedMotion
-  val inf = rememberInfiniteTransition(label = "emptyPulse")
-  val pulse by inf.animateFloat(
-    initialValue = 0.96f,
-    targetValue = 1.04f,
-    animationSpec = infiniteRepeatable(tween(1800, easing = EaseOutEasing), RepeatMode.Reverse),
-    label = "pulse",
-  )
 
   Surface(
     shape = RoundedCornerShape(26.dp),
@@ -527,7 +498,6 @@ private fun HistoryEmptyState(
       Box(
         modifier = Modifier
           .size(72.dp)
-          .scale(if (reducedMotion) 1f else pulse)
           .clip(RoundedCornerShape(22.dp))
           .background(palette.accent.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center,

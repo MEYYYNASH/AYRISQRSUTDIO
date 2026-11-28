@@ -77,63 +77,36 @@ fun QrStudioTheme(
     }
   }
 
-  val animDuration = if (reducedMotion) 0 else 260
-  val animSpec = remember(animDuration) {
-    tween<Color>(durationMillis = animDuration, easing = EaseOutEasing)
-  }
-
-  val bg by animateColorAsState(targetPalette.background, animSpec, label = "bg")
-  val card by animateColorAsState(targetPalette.card, animSpec, label = "card")
-  val text by animateColorAsState(targetPalette.text, animSpec, label = "text")
-  val muted by animateColorAsState(targetPalette.muted, animSpec, label = "muted")
-  val line by animateColorAsState(targetPalette.line, animSpec, label = "line")
-  val accent by animateColorAsState(targetPalette.accent, animSpec, label = "accent")
-  val island by animateColorAsState(targetPalette.island, animSpec, label = "island")
-  val inactiveTab by animateColorAsState(targetPalette.inactiveTab, animSpec, label = "inactive")
-
-  val animatedPalette = remember(targetPalette, bg, card, text, muted, line, accent, island, inactiveTab) {
-    targetPalette.copy(
-      background = bg,
-      card = card,
-      text = text,
-      muted = muted,
-      line = line,
-      accent = accent,
-      island = island,
-      inactiveTab = inactiveTab,
-    )
-  }
-
-  val colorScheme = remember(animatedPalette) {
-    if (animatedPalette.isDark) {
+  val colorScheme = remember(targetPalette) {
+    if (targetPalette.isDark) {
       darkColorScheme(
-        primary = animatedPalette.accent,
+        primary = targetPalette.accent,
         onPrimary = Color.White,
-        primaryContainer = animatedPalette.accent.copy(alpha = 0.16f),
-        onPrimaryContainer = animatedPalette.accent,
-        background = animatedPalette.background,
-        onBackground = animatedPalette.text,
-        surface = animatedPalette.card,
-        onSurface = animatedPalette.text,
-        surfaceVariant = animatedPalette.line.copy(alpha = 0.5f),
-        onSurfaceVariant = animatedPalette.muted,
-        outline = animatedPalette.line,
-        error = animatedPalette.danger,
+        primaryContainer = targetPalette.accent.copy(alpha = 0.16f),
+        onPrimaryContainer = targetPalette.accent,
+        background = targetPalette.background,
+        onBackground = targetPalette.text,
+        surface = targetPalette.card,
+        onSurface = targetPalette.text,
+        surfaceVariant = targetPalette.line.copy(alpha = 0.5f),
+        onSurfaceVariant = targetPalette.muted,
+        outline = targetPalette.line,
+        error = targetPalette.danger,
       )
     } else {
       lightColorScheme(
-        primary = animatedPalette.accent,
+        primary = targetPalette.accent,
         onPrimary = Color.White,
-        primaryContainer = animatedPalette.accent.copy(alpha = 0.14f),
-        onPrimaryContainer = animatedPalette.accent,
-        background = animatedPalette.background,
-        onBackground = animatedPalette.text,
-        surface = animatedPalette.card,
-        onSurface = animatedPalette.text,
-        surfaceVariant = animatedPalette.line.copy(alpha = 0.45f),
-        onSurfaceVariant = animatedPalette.muted,
-        outline = animatedPalette.line,
-        error = animatedPalette.danger,
+        primaryContainer = targetPalette.accent.copy(alpha = 0.14f),
+        onPrimaryContainer = targetPalette.accent,
+        background = targetPalette.background,
+        onBackground = targetPalette.text,
+        surface = targetPalette.card,
+        onSurface = targetPalette.text,
+        surfaceVariant = targetPalette.line.copy(alpha = 0.45f),
+        onSurfaceVariant = targetPalette.muted,
+        outline = targetPalette.line,
+        error = targetPalette.danger,
       )
     }
   }
@@ -143,7 +116,7 @@ fun QrStudioTheme(
   val typography = remember(isKhmer) { buildQrTypography(isKhmer = isKhmer) }
 
   CompositionLocalProvider(
-    LocalQrTheme provides animatedPalette,
+    LocalQrTheme provides targetPalette,
     LocalAppStrings provides strings,
     LocalReducedMotion provides reducedMotion,
   ) {

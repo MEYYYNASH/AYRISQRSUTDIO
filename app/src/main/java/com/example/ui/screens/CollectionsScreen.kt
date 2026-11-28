@@ -166,26 +166,20 @@ fun CollectionsScreen(
     }
 
     val reducedMotion = isReducedMotion
-    SharedTransitionLayout(modifier = Modifier.weight(1f)) {
-      val nestedSharedScope = this
-      AnimatedContent(
-        targetState = activeDetail,
-        transitionSpec = {
-          val dur = if (reducedMotion) 0 else 280
-          val drillingIn = targetState != null
-          val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) { if (drillingIn) it / 8 else -it / 8 } +
-            fadeIn(tween(dur, easing = EaseOutEasing))
-          val exit = slideOutHorizontally(tween(dur / 2, easing = EaseOutEasing)) { if (drillingIn) -it / 10 else it / 10 } +
-            fadeOut(tween(dur / 2))
-          enter togetherWith exit
-        },
-        label = "collectionsDetailTransition",
-        modifier = Modifier.fillMaxSize(),
-      ) { detail ->
-        CompositionLocalProvider(
-          LocalSharedTransitionScope provides nestedSharedScope,
-          LocalAnimatedVisibilityScope provides this@AnimatedContent,
-        ) {
+    AnimatedContent(
+      targetState = activeDetail,
+      transitionSpec = {
+        val dur = if (reducedMotion) 0 else 220
+        val drillingIn = targetState != null
+        val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) { if (drillingIn) it / 8 else -it / 8 } +
+          fadeIn(tween(dur, easing = EaseOutEasing))
+        val exit = slideOutHorizontally(tween(dur / 2, easing = EaseOutEasing)) { if (drillingIn) -it / 10 else it / 10 } +
+          fadeOut(tween(dur / 2))
+        enter togetherWith exit
+      },
+      label = "collectionsDetailTransition",
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+    ) { detail ->
     if (detail == null) {
       Column(modifier = Modifier.fillMaxSize()) {
       Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
@@ -391,8 +385,6 @@ fun CollectionsScreen(
           }
         }
       }
-    }
-    }
     }
     }
   }

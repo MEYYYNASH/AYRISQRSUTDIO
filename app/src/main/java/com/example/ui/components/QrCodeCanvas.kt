@@ -28,8 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,6 +87,20 @@ private object QrThumbnailCache {
   }
 }
 
+/**
+ * Small LRU cache for rendered QR preview textures so CreateScreen, DesignStudioScreen,
+ * and ExportSheet scroll and update using a single GPU texture draw instead of 800+ Canvas calls/frame.
+ */
+private object QrPreviewBitmapCache {
+  private val cache = LruCache<Int, ImageBitmap>(16)
+
+  fun get(key: Int): ImageBitmap? = synchronized(cache) { cache.get(key) }
+
+  fun put(key: Int, bitmap: ImageBitmap) {
+    synchronized(cache) { cache.put(key, bitmap) }
+  }
+}
+
 @Composable
 fun QrCodePreviewCard(
   matrix: QrMatrix?,
@@ -95,29 +111,56 @@ fun QrCodePreviewCard(
   showCheckerboardOnTransparent: Boolean = true,
 ) {
   val context = LocalContext.current
-  val reducedMotion = isReducedMotion
-  val revealProgress = remember { Animatable(1f) }
-
-  LaunchedEffect(revealNonce, matrix) {
-    if (matrix != null && !reducedMotion && revealNonce > 0) {
-      revealProgress.snapTo(0f)
-      revealProgress.animateTo(1f, animationSpec = tween(durationMillis = 380, easing = EaseOutEasing))
-    } else {
-      revealProgress.snapTo(1f)
-    }
+  val coreDesign = remember(
+    design.pixelStyle,
+    design.eyeStyle,
+    design.eyeColor,
+    design.foregroundColor,
+    design.backgroundColor,
+    design.transparentBackground,
+    design.gradientEnabled,
+    design.gradientEndColor,
+    design.gradientDirection,
+    design.quietZoneModules,
+    design.logoPreset,
+    design.customLogoUri,
+    design.logoScaleFraction,
+    design.logoClearZone,
+    design.backgroundImageUri,
+    design.backgroundImageOpacity,
+  ) {
+    design.copy(
+      frameStyle = QrFrameStyle.NONE,
+      captionText = "",
+    )
   }
 
-  val customLogoBmp by produceState<Bitmap?>(initialValue = null, key1 = design.customLogoUri) {
-    val uri = design.customLogoUri
-    value = if (uri.isNullOrBlank()) null else withContext(Dispatchers.IO) {
-      QrBitmapRenderer.loadBitmapFromUri(context, uri, maxDimension = 512)
-    }
+  val previewKey = remember(matrix, coreDesign) {
+    if (matrix == null) 0 else 31 * matrix.hashCode() + coreDesign.hashCode()
   }
-  val bgImgBmp by produceState<Bitmap?>(initialValue = null, key1 = design.backgroundImageUri) {
-    val uri = design.backgroundImageUri
-    value = if (uri.isNullOrBlank()) null else withContext(Dispatchers.IO) {
-      QrBitmapRenderer.loadBitmapFromUri(context, uri, maxDimension = 768)
+  var renderedPreview by remember {
+    mutableStateOf(if (previewKey == 0) null else QrPreviewBitmapCache.get(previewKey))
+  }
+  LaunchedEffect(previewKey) {
+    if (matrix == null || previewKey == 0) {
+      renderedPreview = null
+      return@LaunchedEffect
     }
+    val hit = QrPreviewBitmapCache.get(previewKey)
+    if (hit != null) {
+      renderedPreview = hit
+      return@LaunchedEffect
+    }
+    val bmp = withContext(Dispatchers.Default) {
+      QrBitmapRenderer.renderBitmap(
+        matrix = matrix,
+        design = coreDesign,
+        widthPx = 480,
+        context = if (!coreDesign.customLogoUri.isNullOrBlank() || !coreDesign.backgroundImageUri.isNullOrBlank()) context else null,
+      ).asImageBitmap()
+    }
+    QrPreviewBitmapCache.put(previewKey, bmp)
+    renderedPreview = bmp
   }
 
   val frameShape = when (design.frameStyle) {
@@ -241,22 +284,18 @@ fun QrCodePreviewCard(
       if (design.transparentBackground && showCheckerboardOnTransparent) {
         CheckerboardBackdrop(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)))
       }
-      if (!design.transparentBackground && bgImgBmp != null) {
-        val bgImageBitmap = remember(bgImgBmp) { bgImgBmp!!.asImageBitmap() }
+      val bmp = renderedPreview
+      if (bmp != null) {
         Image(
-          bitmap = bgImageBitmap,
-          contentDescription = null,
-          modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
-          contentScale = ContentScale.Crop,
-          alpha = design.backgroundImageOpacity,
+          bitmap = bmp,
+          contentDescription = "QR code preview",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
         )
-      }
-      if (matrix != null) {
+      } else if (matrix != null) {
         QrMatrixCanvas(
           matrix = matrix,
           design = design,
-          revealFractionProvider = { revealProgress.value },
-          customLogoBitmap = customLogoBmp,
           modifier = Modifier.fillMaxSize(),
         )
       }

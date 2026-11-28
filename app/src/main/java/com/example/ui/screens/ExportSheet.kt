@@ -36,6 +36,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,7 @@ import com.example.qr.ExportResult
 import com.example.qr.PdfPaperSize
 import com.example.qr.QrEngine
 import com.example.qr.QrExporter
+import com.example.qr.QrMatrix
 import com.example.ui.ExportSheetState
 import com.example.ui.components.QrCodePreviewCard
 import com.example.ui.components.QrExportStyleCustomizer
@@ -61,6 +63,8 @@ import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.appStrings
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,9 +91,15 @@ fun ExportSheet(
   val effectivePreviewDesign = remember(state.design, state.transparentBg) {
     state.design.copy(transparentBackground = state.transparentBg)
   }
-  val previewMatrix = remember(state.payload, effectivePreviewDesign.effectiveErrorCorrectionIsHigh) {
+  val previewMatrix by produceState<QrMatrix?>(
+    initialValue = null,
+    key1 = state.payload,
+    key2 = effectivePreviewDesign.effectiveErrorCorrectionIsHigh,
+  ) {
     val safePayload = state.payload.ifBlank { "https://qrstudio.app" }
-    QrEngine.encode(safePayload, effectivePreviewDesign.effectiveErrorCorrectionIsHigh)
+    value = withContext(Dispatchers.Default) {
+      QrEngine.encode(safePayload, effectivePreviewDesign.effectiveErrorCorrectionIsHigh)
+    }
   }
 
   val saveFileLauncher = rememberLauncherForActivityResult(

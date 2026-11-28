@@ -327,133 +327,123 @@ fun HomeScreen(
       }
     }
 
-    AnimatedContent(
-      targetState = searchQuery.isNotBlank(),
-      transitionSpec = { QrMotion.crossfadeSpec(reducedMotion) },
-      label = "homeSearchCrossfade",
+    val isSearching = searchQuery.isNotBlank()
+    LazyColumn(
       modifier = Modifier.weight(1f).fillMaxWidth(),
-    ) { isSearching ->
-      LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-          start = 18.dp,
-          end = 18.dp,
-          top = 4.dp,
-          bottom = 170.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        if (isSearching) {
-          item {
-            SectionHeader(title = "${strings.searchSavedQr} (${filteredRecords.size})")
-          }
-          if (filteredRecords.isEmpty()) {
-            item {
-              EmptyHomeCard(title = strings.noSavedQrTitle, subtitle = strings.noSavedQrSubtitle)
-            }
-          } else {
-            items(filteredRecords, key = { "search_${it.id}" }) { record ->
-              Box(modifier = Modifier.animateItem()) {
-                HomeQrRow(
-                  record = record,
-                  isKhmer = isKhmer,
-                  onOpen = { onOpenRecord(record) },
-                  onEdit = { onEditRecord(record) },
-                  onShare = { onShareRecord(record) },
-                  onCopy = { onCopyRecord(record) },
-                  onToggleFav = { onToggleFavorite(record) },
-                  onDelete = { pendingDelete = record },
-                )
-              }
-            }
+      contentPadding = PaddingValues(
+        start = 18.dp,
+        end = 18.dp,
+        top = 4.dp,
+        bottom = 170.dp,
+      ),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      if (isSearching) {
+        item(key = "search_header") {
+          SectionHeader(title = "${strings.searchSavedQr} (${filteredRecords.size})")
+        }
+        if (filteredRecords.isEmpty()) {
+          item(key = "search_empty") {
+            EmptyHomeCard(title = strings.noSavedQrTitle, subtitle = strings.noSavedQrSubtitle)
           }
         } else {
-          // Hero Card
-          item {
-            QrStaggeredReveal(index = 2) {
-            val heroMatrix = remember { QrEngine.encode("https://qrstudio.app", false) }
-            val heroAccentInt = palette.accent.toArgb().toLong() and 0xFFFFFFFFL
-            Surface(
-          shape = RoundedCornerShape(28.dp),
-          color = palette.accent,
-          modifier = Modifier
-            .widthIn(max = 600.dp)
-            .fillMaxWidth()
-            .qrCardElevation(RoundedCornerShape(28.dp), 14.dp)
-            .qrPressFeedback { onNavigateCreate(QrType.WEBSITE) }
-            .testTag("home_hero_create"),
-        ) {
-          Row(
-            modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
+          items(filteredRecords, key = { "search_${it.id}" }) { record ->
+            HomeQrRow(
+              record = record,
+              isKhmer = isKhmer,
+              onOpen = { onOpenRecord(record) },
+              onEdit = { onEditRecord(record) },
+              onShare = { onShareRecord(record) },
+              onCopy = { onCopyRecord(record) },
+              onToggleFav = { onToggleFavorite(record) },
+              onDelete = { pendingDelete = record },
+            )
+          }
+        }
+      } else {
+        // Hero Card
+        item(key = "hero_card") {
+          val heroAccentInt = palette.accent.toArgb().toLong() and 0xFFFFFFFFL
+          val heroDesign = remember(heroAccentInt) {
+            QrDesignConfig(
+              foregroundColor = heroAccentInt,
+              backgroundColor = 0xFFFFFFFF,
+              pixelStyle = QrPixelStyle.ROUNDED,
+              quietZoneModules = 2,
+            )
+          }
+          Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = palette.accent,
+            modifier = Modifier
+              .widthIn(max = 600.dp)
+              .fillMaxWidth()
+              .qrCardElevation(RoundedCornerShape(28.dp), 14.dp)
+              .qrPressFeedback { onNavigateCreate(QrType.WEBSITE) }
+              .testTag("home_hero_create"),
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = strings.newQrTitle,
-                color = Color.White,
-                fontSize = 23.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.5).sp,
-              )
-              Spacer(Modifier.height(6.dp))
-              Text(
-                text = strings.newQrSubtitle,
-                color = Color.White.copy(alpha = 0.88f),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-              )
-              Spacer(Modifier.height(16.dp))
-              Row(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(Color.White)
-                  .padding(horizontal = 16.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                  text = strings.create,
-                  color = palette.accent,
-                  fontSize = 14.sp,
-                  fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                  imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                  contentDescription = null,
-                  tint = palette.accent,
-                  modifier = Modifier.size(16.dp),
-                )
-              }
-            }
-            Spacer(Modifier.width(12.dp))
-            Surface(
-              shape = RoundedCornerShape(18.dp),
-              color = Color.White,
-              modifier = Modifier
-                .qrSharedBounds(QrSharedKeys.QR_PREVIEW_SURFACE)
-                .size(104.dp)
-                .rotate(4f),
+            Row(
+              modifier = Modifier.padding(20.dp),
+              verticalAlignment = Alignment.CenterVertically,
             ) {
-              Box(modifier = Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
-                if (heroMatrix != null) {
-                  QrMatrixCanvas(
-                    matrix = heroMatrix,
-                    design = QrDesignConfig(
-                      foregroundColor = heroAccentInt,
-                      backgroundColor = 0xFFFFFFFF,
-                      pixelStyle = QrPixelStyle.ROUNDED,
-                      quietZoneModules = 1,
-                    ),
-                    modifier = Modifier.fillMaxSize(),
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = strings.newQrTitle,
+                  color = Color.White,
+                  fontSize = 23.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  letterSpacing = (-0.5).sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                  text = strings.newQrSubtitle,
+                  color = Color.White.copy(alpha = 0.88f),
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = strings.create,
+                    color = palette.accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  Spacer(Modifier.width(6.dp))
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+              Spacer(Modifier.width(12.dp))
+              Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.White,
+                modifier = Modifier
+                  .size(104.dp)
+                  .rotate(4f),
+              ) {
+                Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+                  QrThumbnail(
+                    payload = "https://qrstudio.app",
+                    design = heroDesign,
+                    size = 92.dp,
                   )
                 }
               }
             }
           }
         }
-        }
-      }
 
       // Row 1 shortcuts: Create, Scan, Gallery
       item {
@@ -591,7 +581,8 @@ fun HomeScreen(
                   modifier = Modifier.padding(12.dp),
                   horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                  QrThumbnail(payload = rec.rawPayload, design = rec.designConfig(), size = 68.dp)
+                  val favDesign = remember(rec.designJson) { rec.designConfig() }
+                  QrThumbnail(payload = rec.rawPayload, design = favDesign, size = 68.dp)
                   Spacer(Modifier.height(8.dp))
                   Text(
                     text = rec.name,
@@ -687,18 +678,16 @@ fun HomeScreen(
         }
       } else {
         items(createdRecords.take(4), key = { "created_${it.id}" }) { record ->
-          Box(modifier = Modifier.animateItem()) {
-            HomeQrRow(
-              record = record,
-              isKhmer = isKhmer,
-              onOpen = { onOpenRecord(record) },
-              onEdit = { onEditRecord(record) },
-              onShare = { onShareRecord(record) },
-              onCopy = { onCopyRecord(record) },
-              onToggleFav = { onToggleFavorite(record) },
-              onDelete = { pendingDelete = record },
-            )
-          }
+          HomeQrRow(
+            record = record,
+            isKhmer = isKhmer,
+            onOpen = { onOpenRecord(record) },
+            onEdit = { onEditRecord(record) },
+            onShare = { onShareRecord(record) },
+            onCopy = { onCopyRecord(record) },
+            onToggleFav = { onToggleFavorite(record) },
+            onDelete = { pendingDelete = record },
+          )
         }
       }
 
@@ -708,22 +697,19 @@ fun HomeScreen(
           SectionHeader(title = strings.recentScanned)
         }
         items(scannedRecords.take(4), key = { "scanned_${it.id}" }) { record ->
-          Box(modifier = Modifier.animateItem()) {
-            HomeQrRow(
-              record = record,
-              isKhmer = isKhmer,
-              onOpen = { onOpenRecord(record) },
-              onEdit = { onEditRecord(record) },
-              onShare = { onShareRecord(record) },
-              onCopy = { onCopyRecord(record) },
-              onToggleFav = { onToggleFavorite(record) },
-              onDelete = { pendingDelete = record },
-            )
-          }
+          HomeQrRow(
+            record = record,
+            isKhmer = isKhmer,
+            onOpen = { onOpenRecord(record) },
+            onEdit = { onEditRecord(record) },
+            onShare = { onShareRecord(record) },
+            onCopy = { onCopyRecord(record) },
+            onToggleFav = { onToggleFavorite(record) },
+            onDelete = { pendingDelete = record },
+          )
         }
       }
       }
-    }
     }
   }
 
@@ -844,6 +830,7 @@ fun HomeQrRow(
   val dateStr = remember(record.updatedAt) {
     SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(record.updatedAt))
   }
+  val design = remember(record.designJson) { record.designConfig() }
 
   Surface(
     shape = RoundedCornerShape(18.dp),
@@ -861,7 +848,7 @@ fun HomeQrRow(
     ) {
       QrThumbnail(
         payload = record.rawPayload,
-        design = record.designConfig(),
+        design = design,
         size = 44.dp,
       )
       Spacer(Modifier.width(12.dp))

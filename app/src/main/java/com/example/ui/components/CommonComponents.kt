@@ -125,28 +125,13 @@ fun QrToastHost(
 
 @Composable
 fun Modifier.qrPressFeedback(onClick: () -> Unit): Modifier {
-  val interactionSource = remember { MutableInteractionSource() }
-  val pressed by interactionSource.collectIsPressedAsState()
-  val reducedMotion = isReducedMotion
   val view = LocalView.current
-  val scale by animateFloatAsState(
-    targetValue = if (pressed && !reducedMotion) 0.96f else 1f,
-    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 680f),
-    label = "pressScale",
+  return this.clickable(
+    onClick = {
+      view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+      onClick()
+    },
   )
-  return this
-    .graphicsLayer {
-      scaleX = scale
-      scaleY = scale
-    }
-    .clickable(
-      interactionSource = interactionSource,
-      indication = null,
-      onClick = {
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        onClick()
-      },
-    )
 }
 
 @Composable
@@ -156,17 +141,11 @@ fun ReadabilityStatusBanner(
   modifier: Modifier = Modifier,
 ) {
   val palette = qrPalette
-  val reducedMotion = isReducedMotion
-  val (targetTint, icon) = when (report.status) {
+  val (tint, icon) = when (report.status) {
     ReadabilityStatus.GOOD -> palette.success to Icons.Rounded.CheckCircle
     ReadabilityStatus.NEEDS_ATTENTION -> palette.warning to Icons.Rounded.WarningAmber
     ReadabilityStatus.POOR_RISK -> palette.danger to Icons.Rounded.ErrorOutline
   }
-  val tint by animateColorAsState(
-    targetValue = targetTint,
-    animationSpec = tween(if (reducedMotion) 0 else 260, easing = EaseOutEasing),
-    label = "readabilityTint",
-  )
   Row(
     modifier = modifier
       .fillMaxWidth()

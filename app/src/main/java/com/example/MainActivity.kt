@@ -66,6 +66,8 @@ import com.example.ui.theme.QrThemeId
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrPalette
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private sealed interface RootDestination {
@@ -144,142 +146,121 @@ fun QrStudioRoot(viewModel: MainViewModel) {
         .fillMaxSize()
         .background(palette.background),
     ) {
-      SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-        val sharedScope = this
-        CompositionLocalProvider(LocalSharedTransitionScope provides sharedScope) {
-          Box(modifier = Modifier.fillMaxSize()) {
-            AnimatedContent(
-              targetState = destination,
-              transitionSpec = {
-                if (reducedMotion) {
-                  fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                } else {
-                  when {
-                    initialState is RootDestination.Onboarding || targetState is RootDestination.Onboarding -> {
-                      val enterDur = 260
-                      val exitDur = 180
-                      val enteringApp = targetState !is RootDestination.Onboarding
-                      (fadeIn(tween(enterDur, easing = EaseOutEasing)) +
-                        scaleIn(
-                          tween(enterDur, easing = EaseOutEasing),
-                          initialScale = if (enteringApp) 0.97f else 1.02f,
-                        )) togetherWith
-                        (fadeOut(tween(exitDur, easing = EaseOutEasing)) +
-                          scaleOut(
-                            tween(exitDur, easing = EaseOutEasing),
-                            targetScale = if (enteringApp) 1.02f else 0.97f,
-                          ))
-                    }
-
-                    initialState is RootDestination.Tab && targetState is RootDestination.Tab -> {
-                      val dur = QrMotion.TAB_TRANSITION_MS
-                      val forward = (targetState as RootDestination.Tab).tab.index >=
-                        (initialState as RootDestination.Tab).tab.index
-                      val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) {
-                        if (forward) 36 else -36
-                      } + fadeIn(tween(dur, easing = EaseOutEasing))
-                      val exit = slideOutHorizontally(tween(dur, easing = EaseOutEasing)) {
-                        if (forward) -28 else 28
-                      } + fadeOut(tween((dur * 0.65f).toInt(), easing = EaseOutEasing))
-                      enter togetherWith exit
-                    }
-
-                    initialState is RootDestination.Tab && targetState is RootDestination.Overlay -> {
-                      val enterDur = QrMotion.OVERLAY_ENTER_MS
-                      val exitDur = 160
-                      (slideInVertically(tween(enterDur, easing = EaseOutEasing)) { it / 16 } +
-                        fadeIn(tween(enterDur, easing = EaseOutEasing))) togetherWith
-                        fadeOut(tween(exitDur, easing = EaseOutEasing))
-                    }
-
-                    initialState is RootDestination.Overlay && targetState is RootDestination.Tab -> {
-                      val enterDur = 200
-                      val exitDur = QrMotion.OVERLAY_EXIT_MS
-                      fadeIn(tween(enterDur, easing = EaseOutEasing)) togetherWith
-                        (slideOutVertically(tween(exitDur, easing = EaseOutEasing)) { it / 16 } +
-                          fadeOut(tween(exitDur, easing = EaseOutEasing)))
-                    }
-
-                    else -> QrMotion.crossfadeSpec(reducedMotion = false, durationMs = 180)
-                  }
-                }
-              },
-              label = "rootNavigationTransition",
-            ) { dest ->
-              CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                when (dest) {
-                  RootDestination.Onboarding -> OnboardingScreen(
-                    onFinish = viewModel::completeOnboarding,
-                  )
-
-                  is RootDestination.Tab -> when (dest.tab) {
-                    MainTab.HOME -> HomeRoute(
-                      viewModel = viewModel,
-                      language = prefs.language,
-                      onShareRecord = shareRecordImage,
-                    )
-
-                    MainTab.CREATE -> CreateRoute(
-                      viewModel = viewModel,
-                      language = prefs.language,
-                    )
-
-                    MainTab.SCAN -> ScanRoute(
-                      viewModel = viewModel,
-                      vibrationEnabled = prefs.scannerVibration,
-                      soundEnabled = prefs.scannerSound,
-                    )
-
-                    MainTab.HISTORY -> HistoryRoute(
-                      viewModel = viewModel,
-                      language = prefs.language,
-                      onShareRecord = shareRecordImage,
-                    )
-                  }
-
-                  is RootDestination.Overlay -> when (dest.overlay) {
-                    ActiveOverlay.DESIGN_STUDIO -> DesignStudioRoute(
-                      viewModel = viewModel,
-                      language = prefs.language,
-                    )
-
-                    ActiveOverlay.COLLECTIONS -> CollectionsRoute(viewModel = viewModel)
-
-                    ActiveOverlay.TEMPLATES -> TemplatesRoute(
-                      viewModel = viewModel,
-                      language = prefs.language,
-                    )
-
-                    ActiveOverlay.BATCH -> BatchRoute(viewModel = viewModel)
-
-                    ActiveOverlay.SETTINGS -> SettingsRoute(
-                      viewModel = viewModel,
-                      prefs = prefs,
-                    )
-
-                    ActiveOverlay.NONE -> Unit
-                  }
-                }
+      AnimatedContent(
+        targetState = destination,
+        transitionSpec = {
+          if (reducedMotion) {
+            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+          } else {
+            when {
+              initialState is RootDestination.Onboarding || targetState is RootDestination.Onboarding -> {
+                val enterDur = 260
+                val exitDur = 180
+                val enteringApp = targetState !is RootDestination.Onboarding
+                (fadeIn(tween(enterDur, easing = EaseOutEasing)) +
+                  scaleIn(
+                    tween(enterDur, easing = EaseOutEasing),
+                    initialScale = if (enteringApp) 0.97f else 1.02f,
+                  )) togetherWith
+                  (fadeOut(tween(exitDur, easing = EaseOutEasing)) +
+                    scaleOut(
+                      tween(exitDur, easing = EaseOutEasing),
+                      targetScale = if (enteringApp) 1.02f else 0.97f,
+                    ))
               }
-            }
 
-            AnimatedVisibility(
-              visible = destination is RootDestination.Tab,
-              enter = slideInVertically(tween(if (reducedMotion) 0 else 200, easing = EaseOutEasing)) { it } +
-                fadeIn(tween(if (reducedMotion) 0 else 160)),
-              exit = slideOutVertically(tween(if (reducedMotion) 0 else 160, easing = EaseOutEasing)) { it } +
-                fadeOut(tween(if (reducedMotion) 0 else 120)),
-              modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .renderInSharedTransitionScopeOverlay(zIndexInOverlay = 2f),
-            ) {
-              DynamicIslandHost(
-                viewModel = viewModel,
-                currentTab = currentTab,
-              )
+              initialState is RootDestination.Tab && targetState is RootDestination.Tab -> {
+                val dur = QrMotion.TAB_TRANSITION_MS
+                fadeIn(tween(dur, easing = EaseOutEasing)) togetherWith
+                  fadeOut(tween((dur * 0.65f).toInt(), easing = EaseOutEasing))
+              }
+
+              initialState is RootDestination.Tab && targetState is RootDestination.Overlay -> {
+                val enterDur = QrMotion.OVERLAY_ENTER_MS
+                fadeIn(tween(enterDur, easing = EaseOutEasing)) togetherWith
+                  fadeOut(tween(100, easing = EaseOutEasing))
+              }
+
+              initialState is RootDestination.Overlay && targetState is RootDestination.Tab -> {
+                val exitDur = QrMotion.OVERLAY_EXIT_MS
+                fadeIn(tween(120, easing = EaseOutEasing)) togetherWith
+                  fadeOut(tween(exitDur, easing = EaseOutEasing))
+              }
+
+              else -> QrMotion.crossfadeSpec(reducedMotion = false, durationMs = 120)
             }
           }
+        },
+        modifier = Modifier.fillMaxSize(),
+        label = "rootNavigationTransition",
+      ) { dest ->
+        when (dest) {
+          RootDestination.Onboarding -> OnboardingScreen(
+            onFinish = viewModel::completeOnboarding,
+          )
+
+          is RootDestination.Tab -> when (dest.tab) {
+            MainTab.HOME -> HomeRoute(
+              viewModel = viewModel,
+              language = prefs.language,
+              onShareRecord = shareRecordImage,
+            )
+
+            MainTab.CREATE -> CreateRoute(
+              viewModel = viewModel,
+              language = prefs.language,
+            )
+
+            MainTab.SCAN -> ScanRoute(
+              viewModel = viewModel,
+              vibrationEnabled = prefs.scannerVibration,
+              soundEnabled = prefs.scannerSound,
+            )
+
+            MainTab.HISTORY -> HistoryRoute(
+              viewModel = viewModel,
+              language = prefs.language,
+              onShareRecord = shareRecordImage,
+            )
+          }
+
+          is RootDestination.Overlay -> when (dest.overlay) {
+            ActiveOverlay.DESIGN_STUDIO -> DesignStudioRoute(
+              viewModel = viewModel,
+              language = prefs.language,
+            )
+
+            ActiveOverlay.COLLECTIONS -> CollectionsRoute(viewModel = viewModel)
+
+            ActiveOverlay.TEMPLATES -> TemplatesRoute(
+              viewModel = viewModel,
+              language = prefs.language,
+            )
+
+            ActiveOverlay.BATCH -> BatchRoute(viewModel = viewModel)
+
+            ActiveOverlay.SETTINGS -> SettingsRoute(
+              viewModel = viewModel,
+              prefs = prefs,
+            )
+
+            ActiveOverlay.NONE -> Unit
+          }
         }
+      }
+
+      AnimatedVisibility(
+        visible = destination is RootDestination.Tab,
+        enter = slideInVertically(tween(if (reducedMotion) 0 else 200, easing = EaseOutEasing)) { it } +
+          fadeIn(tween(if (reducedMotion) 0 else 160)),
+        exit = slideOutVertically(tween(if (reducedMotion) 0 else 160, easing = EaseOutEasing)) { it } +
+          fadeOut(tween(if (reducedMotion) 0 else 120)),
+        modifier = Modifier.align(Alignment.BottomCenter),
+      ) {
+        DynamicIslandHost(
+          viewModel = viewModel,
+          currentTab = currentTab,
+        )
       }
 
       // Scoped modal hosts so sheet/download/toast updates never recompose main tabs
@@ -305,7 +286,9 @@ private fun HomeRoute(
   val scannedRecords by viewModel.scannedRecords.collectAsStateWithLifecycle()
   val favoriteRecords by viewModel.favoriteRecords.collectAsStateWithLifecycle()
   val collections by viewModel.collectionsWithItems.collectAsStateWithLifecycle()
-  val updateSheetState by viewModel.updateSheetState.collectAsStateWithLifecycle()
+  val updateAvailable by remember(viewModel) {
+    viewModel.updateSheetState.map { it.updateAvailable }.distinctUntilChanged()
+  }.collectAsStateWithLifecycle(initialValue = viewModel.updateSheetState.value.updateAvailable)
 
   HomeScreen(
     searchQuery = homeSearch,
@@ -316,7 +299,7 @@ private fun HomeRoute(
     favoriteRecords = favoriteRecords,
     collections = collections,
     language = language,
-    updateAvailable = updateSheetState.updateAvailable,
+    updateAvailable = updateAvailable,
     onOpenUpdates = viewModel::openUpdateSheet,
     onOpenThemePicker = { viewModel.setThemeSheetVisible(true) },
     onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
@@ -562,21 +545,37 @@ private fun DynamicIslandHost(
   currentTab: MainTab,
 ) {
   val islandToolsVisible by viewModel.islandToolsVisible.collectAsStateWithLifecycle()
-  val createState by viewModel.createState.collectAsStateWithLifecycle()
-  val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+  val createDesignTools by remember(viewModel) {
+    viewModel.createState
+      .map { it.design.pixelStyle to it.design.logoPreset }
+      .distinctUntilChanged()
+  }.collectAsStateWithLifecycle(
+    initialValue = viewModel.createState.value.design.pixelStyle to viewModel.createState.value.design.logoPreset,
+  )
+  val scanTools by remember(viewModel) {
+    viewModel.scanState
+      .map { Triple(it.flashlightOn, it.zoomRatio, it.isPaused) }
+      .distinctUntilChanged()
+  }.collectAsStateWithLifecycle(
+    initialValue = Triple(
+      viewModel.scanState.value.flashlightOn,
+      viewModel.scanState.value.zoomRatio,
+      viewModel.scanState.value.isPaused,
+    ),
+  )
   val historyFilter by viewModel.historyFilter.collectAsStateWithLifecycle()
 
   DynamicIslandNavigation(
     currentTab = currentTab,
     toolsVisible = islandToolsVisible,
-    currentStyle = createState.design.pixelStyle,
-    currentLogo = createState.design.logoPreset,
+    currentStyle = createDesignTools.first,
+    currentLogo = createDesignTools.second,
     onCycleStyle = viewModel::cyclePixelStyle,
     onCycleLogo = viewModel::cycleCenterLogo,
     onGenerateClick = { viewModel.generateAndValidate(saveIfValid = true) },
-    flashlightOn = scanState.flashlightOn,
-    zoomRatio = scanState.zoomRatio,
-    isPaused = scanState.isPaused,
+    flashlightOn = scanTools.first,
+    zoomRatio = scanTools.second,
+    isPaused = scanTools.third,
     onToggleFlashlight = viewModel::toggleFlashlight,
     onCycleZoom = viewModel::cycleZoom,
     onOpenGallery = { viewModel.requestGalleryScan() },
@@ -612,8 +611,10 @@ private fun ScanResultHost(
   viewModel: MainViewModel,
   language: AppLanguage,
 ) {
-  val scanState by viewModel.scanState.collectAsStateWithLifecycle()
-  scanState.activeResult?.let { parsed ->
+  val activeResult by remember(viewModel) {
+    viewModel.scanState.map { it.activeResult }.distinctUntilChanged()
+  }.collectAsStateWithLifecycle(initialValue = viewModel.scanState.value.activeResult)
+  activeResult?.let { parsed ->
     ScanResultSheet(
       result = parsed,
       language = language,

@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -777,80 +778,23 @@ private fun UpdateHeroCard(
     }
   }
 
-  val animatedStart by animateColorAsState(startColor, tween(if (reducedMotion) 0 else 420), label = "heroStart")
-  val animatedEnd by animateColorAsState(endColor, tween(if (reducedMotion) 0 else 420), label = "heroEnd")
-
-  val infinite = rememberInfiniteTransition(label = "heroAnim")
-  val shiftFrac by infinite.animateFloat(
-    initialValue = 0f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse),
-    label = "gradShift",
-  )
-  val floatY by infinite.animateFloat(
-    initialValue = -6f,
-    targetValue = 8f,
-    animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "circleFloat",
-  )
-  val spinAngle by infinite.animateFloat(
-    initialValue = 0f,
-    targetValue = 360f,
-    animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
-    label = "checkingSpin",
-  )
-  val pulseAlpha by infinite.animateFloat(
-    initialValue = 0.35f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "pulseAlpha",
-  )
-  val downloadPulseScale by infinite.animateFloat(
-    initialValue = 1f,
-    targetValue = 1.028f,
-    animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "downloadPulse",
-  )
-  val barSlide by infinite.animateFloat(
-    initialValue = -0.35f,
-    targetValue = 1.05f,
-    animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Restart),
-    label = "topProgressSlide",
-  )
-
-  val effectiveShift = if (reducedMotion) 0.2f else shiftFrac
-  val effectiveFloat = if (reducedMotion) 0f else floatY
-
-  // Spring pop when hero state changes
-  var popToggle by remember(data.heroState) { mutableStateOf(false) }
-  LaunchedEffect(data.heroState) {
-    popToggle = false
-    delay(16)
-    popToggle = true
-  }
-  val iconScale by animateFloatAsState(
-    targetValue = if (popToggle) 1f else 0.78f,
-    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.55f, stiffness = 360f),
-    label = "iconPop",
-  )
-
   Box(
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(26.dp))
       .background(
         brush = Brush.linearGradient(
-          colors = listOf(animatedStart, animatedEnd),
-          start = Offset(0f, effectiveShift * 120f),
-          end = Offset(900f, 650f - effectiveShift * 140f),
+          colors = listOf(startColor, endColor),
+          start = Offset(0f, 0f),
+          end = Offset(900f, 650f),
         ),
       ),
   ) {
-    // Two soft floating translucent decorative circles
+    // Two soft translucent decorative circles
     Box(
       modifier = Modifier
         .align(Alignment.TopEnd)
-        .offset(x = 34.dp, y = (-26).dp + effectiveFloat.dp)
+        .offset(x = 34.dp, y = (-26).dp)
         .size(165.dp)
         .clip(CircleShape)
         .background(Color.White.copy(alpha = 0.11f)),
@@ -858,7 +802,7 @@ private fun UpdateHeroCard(
     Box(
       modifier = Modifier
         .align(Alignment.BottomCenter)
-        .offset(x = 46.dp, y = 44.dp - effectiveFloat.dp)
+        .offset(x = 46.dp, y = 44.dp)
         .size(120.dp)
         .clip(CircleShape)
         .background(Color.White.copy(alpha = 0.08f)),
@@ -866,23 +810,14 @@ private fun UpdateHeroCard(
 
     // Thin top indeterminate bar while checking
     if (data.heroState == UpdateHeroState.CHECKING) {
-      BoxWithConstraints(
+      LinearProgressIndicator(
         modifier = Modifier
           .fillMaxWidth()
           .height(3.dp)
-          .align(Alignment.TopCenter)
-          .background(Color.White.copy(alpha = 0.18f)),
-      ) {
-        val barWidth = maxWidth * 0.35f
-        val xOff = maxWidth * barSlide
-        Box(
-          modifier = Modifier
-            .offset(x = xOff)
-            .width(barWidth)
-            .fillMaxHeight()
-            .background(Color.White),
-        )
-      }
+          .align(Alignment.TopCenter),
+        color = Color.White,
+        trackColor = Color.White.copy(alpha = 0.18f),
+      )
     }
 
     Column(
@@ -898,44 +833,22 @@ private fun UpdateHeroCard(
         Box(
           modifier = Modifier
             .size(52.dp)
-            .scale(iconScale)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.20f))
-            .then(
-              if (data.heroState == UpdateHeroState.CHECKING && !reducedMotion) {
-                Modifier.border(
-                  width = 2.dp,
-                  color = Color.White.copy(alpha = pulseAlpha * 0.7f),
-                  shape = RoundedCornerShape(16.dp),
-                )
-              } else Modifier,
-            ),
+            .background(Color.White.copy(alpha = 0.20f)),
           contentAlignment = Alignment.Center,
         ) {
-          AnimatedContent(
-            targetState = data.heroState,
-            transitionSpec = {
-              val dur = if (reducedMotion) 0 else 220
-              (fadeIn(tween(dur)) + scaleIn(tween(dur), initialScale = 0.85f)) togetherWith
-                (fadeOut(tween(dur / 2)) + scaleOut(tween(dur / 2), targetScale = 0.85f))
-            },
-            label = "heroIconSwap",
-          ) { hero ->
-            val iconVector = when (hero) {
-              UpdateHeroState.CHECKING -> Icons.Rounded.Refresh
-              UpdateHeroState.UPDATE_AVAILABLE -> Icons.Rounded.Download
-              UpdateHeroState.UP_TO_DATE -> Icons.Rounded.Check
-              UpdateHeroState.ERROR -> Icons.Rounded.ErrorOutline
-            }
-            Icon(
-              imageVector = iconVector,
-              contentDescription = null,
-              tint = Color.White,
-              modifier = Modifier
-                .size(26.dp)
-                .rotate(if (hero == UpdateHeroState.CHECKING && !reducedMotion) spinAngle else 0f),
-            )
+          val iconVector = when (data.heroState) {
+            UpdateHeroState.CHECKING -> Icons.Rounded.Refresh
+            UpdateHeroState.UPDATE_AVAILABLE -> Icons.Rounded.Download
+            UpdateHeroState.UP_TO_DATE -> Icons.Rounded.Check
+            UpdateHeroState.ERROR -> Icons.Rounded.ErrorOutline
           }
+          Icon(
+            imageVector = iconVector,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(26.dp),
+          )
         }
 
         Column {
@@ -956,22 +869,13 @@ private fun UpdateHeroCard(
         }
       }
 
-      AnimatedContent(
-        targetState = data.statusMessage,
-        transitionSpec = {
-          val dur = if (reducedMotion) 0 else 220
-          fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
-        },
-        label = "heroStatusSwap",
-      ) { message ->
-        Text(
-          text = message,
-          color = Color.White,
-          fontSize = 14.5.sp,
-          lineHeight = 20.sp,
-          fontWeight = FontWeight.Medium,
-        )
-      }
+      Text(
+        text = data.statusMessage,
+        color = Color.White,
+        fontSize = 14.5.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Medium,
+      )
 
       if (data.lastCheckedLabel.isNotBlank()) {
         Text(
@@ -989,7 +893,6 @@ private fun UpdateHeroCard(
           RunConclusionKind.RUNNING -> Color(0xFFFACC15)
           RunConclusionKind.OTHER -> Color(0xFFCBD5E1)
         }
-        val dotAlpha = if (data.buildPillKind == RunConclusionKind.RUNNING && !reducedMotion) pulseAlpha else 1f
         Row(
           modifier = Modifier
             .clip(CircleShape)
@@ -1000,7 +903,6 @@ private fun UpdateHeroCard(
           Box(
             modifier = Modifier
               .size(8.dp)
-              .alpha(dotAlpha)
               .clip(CircleShape)
               .background(dotColor),
           )
@@ -1032,7 +934,6 @@ private fun UpdateHeroCard(
             modifier = Modifier
               .weight(1f)
               .minimumInteractiveComponentSize()
-              .scale(if (reducedMotion) 1f else downloadPulseScale)
               .testTag("update_download_button"),
           ) {
             Icon(
@@ -1068,13 +969,19 @@ private fun UpdateHeroCard(
             .minimumInteractiveComponentSize()
             .testTag("update_check_button"),
         ) {
-          Icon(
-            imageVector = Icons.Rounded.Refresh,
-            contentDescription = null,
-            modifier = Modifier
-              .size(18.dp)
-              .rotate(if (isChecking && !reducedMotion) spinAngle else 0f),
-          )
+          if (isChecking) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(16.dp),
+              strokeWidth = 2.dp,
+              color = actionTint.copy(alpha = 0.7f),
+            )
+          } else {
+            Icon(
+              imageVector = Icons.Rounded.Refresh,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+          }
           Spacer(Modifier.width(6.dp))
           Text(
             text = when {

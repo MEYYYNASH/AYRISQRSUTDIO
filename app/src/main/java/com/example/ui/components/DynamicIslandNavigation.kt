@@ -19,7 +19,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -110,29 +110,30 @@ fun DynamicIslandNavigation(
 
   val showToolRow = currentTab != MainTab.HOME && toolsVisible
 
-  BoxWithConstraints(
+  val targetWidth = if (currentTab == MainTab.HOME) 268.dp else 346.dp
+  val animatedWidth by animateDpAsState(
+    targetValue = targetWidth,
+    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 130, easing = EaseOutEasing),
+    label = "islandWidth",
+  )
+
+  Box(
     modifier = modifier
       .fillMaxWidth()
       .navigationBarsPadding()
+      .padding(horizontal = 12.dp)
       .padding(bottom = 16.dp),
     contentAlignment = Alignment.BottomCenter,
   ) {
-    val expandedWidth = min(346.dp, maxWidth - 24.dp)
-    val targetWidth = if (currentTab == MainTab.HOME) 268.dp else expandedWidth
-    val animatedWidth by animateDpAsState(
-      targetValue = targetWidth,
-      animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 540f),
-      label = "islandWidth",
-    )
-
     Column(
       modifier = Modifier
-        .width(animatedWidth)
+        .widthIn(max = animatedWidth)
+        .fillMaxWidth()
         .shadow(
-          elevation = 10.dp,
+          elevation = 8.dp,
           shape = RoundedCornerShape(36.dp),
-          ambientColor = Color.Black.copy(alpha = 0.32f),
-          spotColor = Color.Black.copy(alpha = 0.32f),
+          ambientColor = Color.Black.copy(alpha = 0.28f),
+          spotColor = Color.Black.copy(alpha = 0.28f),
         )
         .clip(RoundedCornerShape(36.dp))
         .background(palette.island)
@@ -148,25 +149,16 @@ fun DynamicIslandNavigation(
       AnimatedVisibility(
         visible = showToolRow,
         enter = expandVertically(
-          animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.86f, stiffness = 520f),
+          animationSpec = tween(durationMillis = if (reducedMotion) 0 else 130, easing = EaseOutEasing),
           expandFrom = Alignment.Bottom,
-        ) + fadeIn(tween(durationMillis = if (reducedMotion) 0 else 160)),
+        ) + fadeIn(tween(durationMillis = if (reducedMotion) 0 else 110)),
         exit = shrinkVertically(
-          animationSpec = tween(durationMillis = if (reducedMotion) 0 else 170, easing = EaseOutEasing),
+          animationSpec = tween(durationMillis = if (reducedMotion) 0 else 120, easing = EaseOutEasing),
           shrinkTowards = Alignment.Bottom,
-        ) + fadeOut(tween(durationMillis = if (reducedMotion) 0 else 110)),
+        ) + fadeOut(tween(durationMillis = if (reducedMotion) 0 else 80)),
       ) {
         Column {
-          AnimatedContent(
-            targetState = currentTab,
-            transitionSpec = {
-              val d = if (reducedMotion) 0 else 160
-              fadeIn(tween(d, easing = EaseOutEasing))
-                .togetherWith(fadeOut(tween(d / 2, easing = EaseOutEasing)))
-            },
-            label = "islandContextPane",
-          ) { tab ->
-            when (tab) {
+          when (currentTab) {
               MainTab.CREATE -> CreateIslandToolRow(
                 style = currentStyle,
                 logo = currentLogo,
@@ -211,8 +203,7 @@ fun DynamicIslandNavigation(
                   onSelectHistoryFilter(it)
                 },
               )
-              MainTab.HOME -> Spacer(Modifier.height(0.dp))
-            }
+            MainTab.HOME -> Spacer(Modifier.height(0.dp))
           }
           Spacer(Modifier.height(6.dp))
         }
@@ -283,28 +274,8 @@ private fun IslandTabItem(
   modifier: Modifier = Modifier,
 ) {
   val palette = qrPalette
-  val reducedMotion = isReducedMotion
-
-  val bgColor by animateColorAsState(
-    targetValue = if (selected) palette.accent else Color.Transparent,
-    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 190, easing = EaseOutEasing),
-    label = "tabBg",
-  )
-  val contentColor by animateColorAsState(
-    targetValue = if (selected) Color.White else palette.inactiveTab,
-    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 160, easing = EaseOutEasing),
-    label = "tabFg",
-  )
-
-  val iconScale = remember { Animatable(1f) }
-  LaunchedEffect(selected) {
-    if (selected && !reducedMotion) {
-      iconScale.snapTo(0.84f)
-      iconScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 620f))
-    } else {
-      iconScale.snapTo(1f)
-    }
-  }
+  val bgColor = if (selected) palette.accent else Color.Transparent
+  val contentColor = if (selected) Color.White else palette.inactiveTab
 
   Row(
     modifier = modifier
@@ -325,31 +296,19 @@ private fun IslandTabItem(
       imageVector = icon,
       contentDescription = label,
       tint = contentColor,
-      modifier = Modifier
-        .size(22.dp)
-        .graphicsLayer {
-          val s = iconScale.value
-          scaleX = s
-          scaleY = s
-        },
+      modifier = Modifier.size(22.dp),
     )
-    AnimatedVisibility(
-      visible = selected,
-      enter = fadeIn(tween(if (reducedMotion) 0 else 160)),
-      exit = fadeOut(tween(if (reducedMotion) 0 else 110)),
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(7.dp))
-        Text(
-          text = label,
-          color = Color.White,
-          fontSize = 13.5.sp,
-          fontWeight = FontWeight.SemiBold,
-          maxLines = 1,
-          softWrap = false,
-          overflow = TextOverflow.Clip,
-        )
-      }
+    if (selected) {
+      Spacer(Modifier.width(7.dp))
+      Text(
+        text = label,
+        color = Color.White,
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+      )
     }
   }
 }
@@ -525,12 +484,7 @@ private fun IslandRoundButton(
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
-  val reducedMotion = isReducedMotion
-  val bg by animateColorAsState(
-    targetValue = if (active) accent else Color.White.copy(alpha = 0.12f),
-    animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
-    label = "islandRoundBtnBg",
-  )
+  val bg = if (active) accent else Color.White.copy(alpha = 0.12f)
   Box(
     modifier = modifier
       .size(44.dp)
@@ -549,12 +503,13 @@ private fun HistoryIslandToolRow(
   onSelect: (HistoryFilter) -> Unit,
 ) {
   val strings = appStrings
-  val reducedMotion = isReducedMotion
-  val items = listOf(
-    HistoryFilter.CREATED to strings.createdFilter,
-    HistoryFilter.SCANNED to strings.scannedFilter,
-    HistoryFilter.FAVORITES to strings.favoritesFilter,
-  )
+  val items = remember(strings) {
+    listOf(
+      HistoryFilter.CREATED to strings.createdFilter,
+      HistoryFilter.SCANNED to strings.scannedFilter,
+      HistoryFilter.FAVORITES to strings.favoritesFilter,
+    )
+  }
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -563,16 +518,8 @@ private fun HistoryIslandToolRow(
   ) {
     items.forEach { (filter, label) ->
       val isActive = selected == filter
-      val bg by animateColorAsState(
-        targetValue = if (isActive) Color.White else Color.White.copy(alpha = 0.1f),
-        animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
-        label = "historyPillBg",
-      )
-      val fg by animateColorAsState(
-        targetValue = if (isActive) Color(0xFF0F172A) else Color.White.copy(alpha = 0.85f),
-        animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
-        label = "historyPillFg",
-      )
+      val bg = if (isActive) Color.White else Color.White.copy(alpha = 0.1f)
+      val fg = if (isActive) Color(0xFF0F172A) else Color.White.copy(alpha = 0.85f)
       Box(
         modifier = Modifier
           .weight(1f)
