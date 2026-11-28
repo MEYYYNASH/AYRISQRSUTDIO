@@ -2,10 +2,10 @@
   "versionName": "1.1.4",
   "versionCode": 8,
   "releaseDate": "2026-11-28",
-  "releaseTimestampMs": 1795821399000,
+  "releaseTimestampMs": 1795908253340,
   "apkUrl": "https://github.com/MEYYYNASH/AYRISQRSUTDIO/releases/download/v1.1.4/AYRISQRSUTDIO-v1.1.4.apk",
-  "sha256": "",
+  "sha256": "39bee6ec71f95fc73237410289a517cd6a71a5dc8520b1cd59cd08b7640f5398",
   "mandatory": false,
-  "notes": "Release v1.1.4: Fixed live camera & gallery QR scanning (ML Kit + ZXing fallback, autofocus, inverted & Khmer UTF-8 support) and eliminated UI lag across navigation, scrolling, and QR preview.",
+  "notes": "- chore: rebrand project to AYRISQRSUTDIO\n- feat: improve QR scanning performance and update app version",
   "releasePageUrl": "https://github.com/MEYYYNASH/AYRISQRSUTDIO/releases/tag/v1.1.4"
 }
