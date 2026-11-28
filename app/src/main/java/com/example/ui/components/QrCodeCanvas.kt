@@ -1,19 +1,17 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,12 +19,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -68,6 +71,20 @@ import com.example.ui.theme.isReducedMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/**
+ * Memory-bounded LRU cache of pre-rendered QR thumbnails so Home and History lists
+ * scroll smoothly at 60-120fps without main-thread ZXing encoding or 1,000+ Canvas draws per row.
+ */
+private object QrThumbnailCache {
+  private val cache = LruCache<String, ImageBitmap>(64)
+
+  fun get(key: String): ImageBitmap? = synchronized(cache) { cache.get(key) }
+
+  fun put(key: String, bitmap: ImageBitmap) {
+    synchronized(cache) { cache.put(key, bitmap) }
+  }
+}
+
 @Composable
 fun QrCodePreviewCard(
   matrix: QrMatrix?,
@@ -84,19 +101,23 @@ fun QrCodePreviewCard(
   LaunchedEffect(revealNonce, matrix) {
     if (matrix != null && !reducedMotion && revealNonce > 0) {
       revealProgress.snapTo(0f)
-      revealProgress.animateTo(1f, animationSpec = tween(durationMillis = 480, easing = EaseOutEasing))
+      revealProgress.animateTo(1f, animationSpec = tween(durationMillis = 380, easing = EaseOutEasing))
     } else {
       revealProgress.snapTo(1f)
     }
   }
 
-  val customLogoBmp = remember(design.customLogoUri) {
+  val customLogoBmp by produceState<Bitmap?>(initialValue = null, key1 = design.customLogoUri) {
     val uri = design.customLogoUri
-    if (uri.isNullOrBlank()) null else QrBitmapRenderer.loadBitmapFromUri(context, uri)
+    value = if (uri.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+      QrBitmapRenderer.loadBitmapFromUri(context, uri, maxDimension = 512)
+    }
   }
-  val bgImgBmp = remember(design.backgroundImageUri) {
+  val bgImgBmp by produceState<Bitmap?>(initialValue = null, key1 = design.backgroundImageUri) {
     val uri = design.backgroundImageUri
-    if (uri.isNullOrBlank()) null else QrBitmapRenderer.loadBitmapFromUri(context, uri)
+    value = if (uri.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+      QrBitmapRenderer.loadBitmapFromUri(context, uri, maxDimension = 768)
+    }
   }
 
   val frameShape = when (design.frameStyle) {
@@ -114,6 +135,7 @@ fun QrCodePreviewCard(
 
   val frameColor = Color(design.frameColor)
   val frameThickness = design.frameThicknessDp.coerceIn(1f, 8f).dp
+  val cornersPath = remember { Path() }
   val frameOverlayMod = if (design.frameStyle != QrFrameStyle.NONE) {
     Modifier.drawWithContent {
       drawContent()
@@ -179,14 +201,13 @@ fun QrCodePreviewCard(
           val pad = (strokePx * 0.85f).coerceAtLeast(3.dp.toPx())
           val right = size.width - pad
           val bottom = size.height - pad
-          val path = Path().apply {
-            moveTo(pad, pad + arm); lineTo(pad, pad); lineTo(pad + arm, pad)
-            moveTo(right - arm, pad); lineTo(right, pad); lineTo(right, pad + arm)
-            moveTo(pad, bottom - arm); lineTo(pad, bottom); lineTo(pad + arm, bottom)
-            moveTo(right - arm, bottom); lineTo(right, bottom); lineTo(right, bottom - arm)
-          }
+          cornersPath.reset()
+          cornersPath.moveTo(pad, pad + arm); cornersPath.lineTo(pad, pad); cornersPath.lineTo(pad + arm, pad)
+          cornersPath.moveTo(right - arm, pad); cornersPath.lineTo(right, pad); cornersPath.lineTo(right, pad + arm)
+          cornersPath.moveTo(pad, bottom - arm); cornersPath.lineTo(pad, bottom); cornersPath.lineTo(pad + arm, bottom)
+          cornersPath.moveTo(right - arm, bottom); cornersPath.lineTo(right, bottom); cornersPath.lineTo(right, bottom - arm)
           drawPath(
-            path = path,
+            path = cornersPath,
             color = frameColor,
             style = Stroke(
               width = (strokePx * 1.15f).coerceAtLeast(2.5f),
@@ -221,8 +242,9 @@ fun QrCodePreviewCard(
         CheckerboardBackdrop(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)))
       }
       if (!design.transparentBackground && bgImgBmp != null) {
+        val bgImageBitmap = remember(bgImgBmp) { bgImgBmp!!.asImageBitmap() }
         Image(
-          bitmap = bgImgBmp.asImageBitmap(),
+          bitmap = bgImageBitmap,
           contentDescription = null,
           modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
           contentScale = ContentScale.Crop,
@@ -233,7 +255,7 @@ fun QrCodePreviewCard(
         QrMatrixCanvas(
           matrix = matrix,
           design = design,
-          revealFraction = revealProgress.value,
+          revealFractionProvider = { revealProgress.value },
           customLogoBitmap = customLogoBmp,
           modifier = Modifier.fillMaxSize(),
         )
@@ -243,10 +265,12 @@ fun QrCodePreviewCard(
     if (design.frameStyle == QrFrameStyle.SCAN_BADGE) {
       Spacer(Modifier.height(10.dp))
       val badgeLabel = design.captionText.trim().ifBlank { "SCAN ME" }.take(28)
-      val onBadgeColor = if (QrReadabilityChecker.contrastRatio(0xFFFFFFFF.toInt(), design.frameColor.toInt()) >= 4.0) {
-        Color.White
-      } else {
-        Color(0xFF0F172A)
+      val onBadgeColor = remember(design.frameColor) {
+        if (QrReadabilityChecker.contrastRatio(0xFFFFFFFF.toInt(), design.frameColor.toInt()) >= 4.0) {
+          Color.White
+        } else {
+          Color(0xFF0F172A)
+        }
       }
       Box(
         modifier = Modifier
@@ -293,10 +317,17 @@ fun QrMatrixCanvas(
   design: QrDesignConfig,
   modifier: Modifier = Modifier,
   revealFraction: Float = 1f,
+  revealFractionProvider: (() -> Float)? = null,
   customLogoBitmap: Bitmap? = null,
 ) {
+  val diamondPath = remember { Path() }
+  val logoVisible by remember(revealFraction, revealFractionProvider) {
+    derivedStateOf { (revealFractionProvider?.invoke() ?: revealFraction) > 0.6f }
+  }
+
   Box(modifier = modifier, contentAlignment = Alignment.Center) {
     Canvas(modifier = Modifier.fillMaxSize()) {
+      val currentReveal = revealFractionProvider?.invoke() ?: revealFraction
       val quiet = design.quietZoneModules.coerceAtLeast(4)
       val totalModules = matrix.size + quiet * 2
       val m = size.minDimension / totalModules.toFloat()
@@ -306,7 +337,7 @@ fun QrMatrixCanvas(
 
       val fgColor = Color(design.foregroundColor)
       val gradEnd = Color(design.gradientEndColor)
-      val brush = if (design.gradientEnabled) {
+      val gradientBrush = if (design.gradientEnabled) {
         when (design.gradientDirection) {
           GradientDirection.HORIZONTAL -> Brush.horizontalGradient(
             listOf(fgColor, gradEnd),
@@ -330,10 +361,10 @@ fun QrMatrixCanvas(
           )
         }
       } else {
-        Brush.linearGradient(listOf(fgColor, fgColor))
+        null
       }
 
-      val maxVisibleRow = (matrix.size * revealFraction).toInt().coerceIn(0, matrix.size)
+      val maxVisibleRow = (matrix.size * currentReveal).toInt().coerceIn(0, matrix.size)
 
       for (y in 0 until maxVisibleRow) {
         for (x in 0 until matrix.size) {
@@ -342,33 +373,22 @@ fun QrMatrixCanvas(
           }
           val left = startX + x * m
           val top = startY + y * m
-          drawComposeModule(design.pixelStyle, brush, left, top, m)
+          drawComposeModule(design.pixelStyle, fgColor, gradientBrush, left, top, m, diamondPath)
         }
       }
 
       // Draw 3 corner eyes cleanly
       val eyeColor = Color(design.eyeColor ?: design.foregroundColor)
-      val eyeBrush = if (design.eyeColor == null && design.gradientEnabled) brush
-      else Brush.linearGradient(listOf(eyeColor, eyeColor))
+      val eyeBrush = if (design.eyeColor == null) gradientBrush else null
       val bgClear = if (design.transparentBackground) Color.White else Color(design.backgroundColor)
       val effectiveEye = design.effectiveEyeStyle()
 
-      val eyes = listOf(0 to 0, (matrix.size - 7) to 0, 0 to (matrix.size - 7))
-      eyes.forEach { (ex, ey) ->
-        if (ey < maxVisibleRow || revealFraction >= 0.98f) {
-          drawComposeFinderEye(
-            eyeStyle = effectiveEye,
-            eyeBrush = eyeBrush,
-            clearColor = bgClear,
-            left = startX + ex * m,
-            top = startY + ey * m,
-            m = m,
-          )
-        }
-      }
+      drawFinderEyeAt(0, 0, maxVisibleRow, currentReveal, effectiveEye, eyeColor, eyeBrush, bgClear, startX, startY, m)
+      drawFinderEyeAt(matrix.size - 7, 0, maxVisibleRow, currentReveal, effectiveEye, eyeColor, eyeBrush, bgClear, startX, startY, m)
+      drawFinderEyeAt(0, matrix.size - 7, maxVisibleRow, currentReveal, effectiveEye, eyeColor, eyeBrush, bgClear, startX, startY, m)
     }
 
-    if (design.logoPreset != QrLogoPreset.NONE && revealFraction > 0.6f) {
+    if (design.logoPreset != QrLogoPreset.NONE && logoVisible) {
       val quiet = design.quietZoneModules.coerceAtLeast(4)
       val totalModules = matrix.size + quiet * 2
       val boxFraction = (matrix.size * design.logoScaleFraction.coerceIn(0.14f, 0.27f)) / totalModules.toFloat()
@@ -405,8 +425,9 @@ fun QrMatrixCanvas(
           )
           QrLogoPreset.CUSTOM -> {
             if (customLogoBitmap != null) {
+              val logoImg = remember(customLogoBitmap) { customLogoBitmap.asImageBitmap() }
               Image(
-                bitmap = customLogoBitmap.asImageBitmap(),
+                bitmap = logoImg,
                 contentDescription = "Custom logo",
                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)),
                 contentScale = ContentScale.Crop,
@@ -427,62 +448,104 @@ fun QrMatrixCanvas(
   }
 }
 
+private fun DrawScope.drawFinderEyeAt(
+  ex: Int,
+  ey: Int,
+  maxVisibleRow: Int,
+  currentReveal: Float,
+  effectiveEye: QrEyeStyle,
+  eyeColor: Color,
+  eyeBrush: Brush?,
+  bgClear: Color,
+  startX: Float,
+  startY: Float,
+  m: Float,
+) {
+  if (ey < maxVisibleRow || currentReveal >= 0.98f) {
+    drawComposeFinderEye(
+      eyeStyle = effectiveEye,
+      eyeColor = eyeColor,
+      eyeBrush = eyeBrush,
+      clearColor = bgClear,
+      left = startX + ex * m,
+      top = startY + ey * m,
+      m = m,
+    )
+  }
+}
+
 private fun DrawScope.drawComposeModule(
   style: QrPixelStyle,
-  brush: Brush,
+  color: Color,
+  brush: Brush?,
   left: Float,
   top: Float,
   m: Float,
+  reusablePath: Path,
 ) {
   when (style) {
     QrPixelStyle.SQUARES -> {
-      drawRect(brush = brush, topLeft = Offset(left, top), size = Size(m + 0.4f, m + 0.4f))
+      val tl = Offset(left, top)
+      val sz = Size(m + 0.4f, m + 0.4f)
+      if (brush != null) drawRect(brush = brush, topLeft = tl, size = sz)
+      else drawRect(color = color, topLeft = tl, size = sz)
     }
     QrPixelStyle.DOTS -> {
-      drawCircle(brush = brush, radius = m * 0.43f, center = Offset(left + m / 2f, top + m / 2f))
+      val c = Offset(left + m / 2f, top + m / 2f)
+      val r = m * 0.43f
+      if (brush != null) drawCircle(brush = brush, radius = r, center = c)
+      else drawCircle(color = color, radius = r, center = c)
     }
     QrPixelStyle.ROUNDED -> {
       val pad = m * 0.06f
-      drawRoundRect(
-        brush = brush,
-        topLeft = Offset(left + pad, top + pad),
-        size = Size(m - pad * 2, m - pad * 2),
-        cornerRadius = CornerRadius(m * 0.32f, m * 0.32f),
-      )
+      val tl = Offset(left + pad, top + pad)
+      val sz = Size(m - pad * 2, m - pad * 2)
+      val cr = CornerRadius(m * 0.32f, m * 0.32f)
+      if (brush != null) drawRoundRect(brush = brush, topLeft = tl, size = sz, cornerRadius = cr)
+      else drawRoundRect(color = color, topLeft = tl, size = sz, cornerRadius = cr)
     }
     QrPixelStyle.DIAMOND -> {
       val cx = left + m / 2f
       val cy = top + m / 2f
       val r = m * 0.48f
-      val path = Path().apply {
-        moveTo(cx, cy - r)
-        lineTo(cx + r, cy)
-        lineTo(cx, cy + r)
-        lineTo(cx - r, cy)
-        close()
-      }
-      drawPath(path = path, brush = brush)
+      reusablePath.reset()
+      reusablePath.moveTo(cx, cy - r)
+      reusablePath.lineTo(cx + r, cy)
+      reusablePath.lineTo(cx, cy + r)
+      reusablePath.lineTo(cx - r, cy)
+      reusablePath.close()
+      if (brush != null) drawPath(path = reusablePath, brush = brush)
+      else drawPath(path = reusablePath, color = color)
     }
     QrPixelStyle.BARS -> {
       val padX = m * 0.16f
-      drawRoundRect(
-        brush = brush,
-        topLeft = Offset(left + padX, top),
-        size = Size(m - padX * 2, m + 0.4f),
-        cornerRadius = CornerRadius(m * 0.25f, m * 0.25f),
-      )
+      val tl = Offset(left + padX, top)
+      val sz = Size(m - padX * 2, m + 0.4f)
+      val cr = CornerRadius(m * 0.25f, m * 0.25f)
+      if (brush != null) drawRoundRect(brush = brush, topLeft = tl, size = sz, cornerRadius = cr)
+      else drawRoundRect(color = color, topLeft = tl, size = sz, cornerRadius = cr)
     }
     QrPixelStyle.PLUS -> {
       val arm = m * 0.34f
-      drawRect(brush, Offset(left + (m - arm) / 2f, top + m * 0.08f), Size(arm, m * 0.84f))
-      drawRect(brush, Offset(left + m * 0.08f, top + (m - arm) / 2f), Size(m * 0.84f, arm))
+      val tl1 = Offset(left + (m - arm) / 2f, top + m * 0.08f)
+      val sz1 = Size(arm, m * 0.84f)
+      val tl2 = Offset(left + m * 0.08f, top + (m - arm) / 2f)
+      val sz2 = Size(m * 0.84f, arm)
+      if (brush != null) {
+        drawRect(brush = brush, topLeft = tl1, size = sz1)
+        drawRect(brush = brush, topLeft = tl2, size = sz2)
+      } else {
+        drawRect(color = color, topLeft = tl1, size = sz1)
+        drawRect(color = color, topLeft = tl2, size = sz2)
+      }
     }
   }
 }
 
 private fun DrawScope.drawComposeFinderEye(
   eyeStyle: QrEyeStyle,
-  eyeBrush: Brush,
+  eyeColor: Color,
+  eyeBrush: Brush?,
   clearColor: Color,
   left: Float,
   top: Float,
@@ -491,19 +554,37 @@ private fun DrawScope.drawComposeFinderEye(
   when (eyeStyle) {
     QrEyeStyle.CIRCLE -> {
       val c = Offset(left + 3.5f * m, top + 3.5f * m)
-      drawCircle(eyeBrush, radius = 3.5f * m, center = c)
-      drawCircle(clearColor, radius = 2.5f * m, center = c)
-      drawCircle(eyeBrush, radius = 1.5f * m, center = c)
+      if (eyeBrush != null) {
+        drawCircle(eyeBrush, radius = 3.5f * m, center = c)
+        drawCircle(clearColor, radius = 2.5f * m, center = c)
+        drawCircle(eyeBrush, radius = 1.5f * m, center = c)
+      } else {
+        drawCircle(eyeColor, radius = 3.5f * m, center = c)
+        drawCircle(clearColor, radius = 2.5f * m, center = c)
+        drawCircle(eyeColor, radius = 1.5f * m, center = c)
+      }
     }
     QrEyeStyle.ROUNDED -> {
-      drawRoundRect(eyeBrush, Offset(left, top), Size(7 * m, 7 * m), CornerRadius(1.6f * m, 1.6f * m))
-      drawRoundRect(clearColor, Offset(left + m, top + m), Size(5 * m, 5 * m), CornerRadius(1.1f * m, 1.1f * m))
-      drawRoundRect(eyeBrush, Offset(left + 2 * m, top + 2 * m), Size(3 * m, 3 * m), CornerRadius(0.75f * m, 0.75f * m))
+      if (eyeBrush != null) {
+        drawRoundRect(eyeBrush, Offset(left, top), Size(7 * m, 7 * m), CornerRadius(1.6f * m, 1.6f * m))
+        drawRoundRect(clearColor, Offset(left + m, top + m), Size(5 * m, 5 * m), CornerRadius(1.1f * m, 1.1f * m))
+        drawRoundRect(eyeBrush, Offset(left + 2 * m, top + 2 * m), Size(3 * m, 3 * m), CornerRadius(0.75f * m, 0.75f * m))
+      } else {
+        drawRoundRect(eyeColor, Offset(left, top), Size(7 * m, 7 * m), CornerRadius(1.6f * m, 1.6f * m))
+        drawRoundRect(clearColor, Offset(left + m, top + m), Size(5 * m, 5 * m), CornerRadius(1.1f * m, 1.1f * m))
+        drawRoundRect(eyeColor, Offset(left + 2 * m, top + 2 * m), Size(3 * m, 3 * m), CornerRadius(0.75f * m, 0.75f * m))
+      }
     }
     else -> {
-      drawRect(eyeBrush, Offset(left, top), Size(7 * m, 7 * m))
-      drawRect(clearColor, Offset(left + m, top + m), Size(5 * m, 5 * m))
-      drawRect(eyeBrush, Offset(left + 2 * m, top + 2 * m), Size(3 * m, 3 * m))
+      if (eyeBrush != null) {
+        drawRect(eyeBrush, Offset(left, top), Size(7 * m, 7 * m))
+        drawRect(clearColor, Offset(left + m, top + m), Size(5 * m, 5 * m))
+        drawRect(eyeBrush, Offset(left + 2 * m, top + 2 * m), Size(3 * m, 3 * m))
+      } else {
+        drawRect(eyeColor, Offset(left, top), Size(7 * m, 7 * m))
+        drawRect(clearColor, Offset(left + m, top + m), Size(5 * m, 5 * m))
+        drawRect(eyeColor, Offset(left + 2 * m, top + 2 * m), Size(3 * m, 3 * m))
+      }
     }
   }
 }
@@ -534,9 +615,56 @@ fun QrThumbnail(
   size: Dp = 44.dp,
   modifier: Modifier = Modifier,
 ) {
-  val matrixState = remember(payload, design.effectiveErrorCorrectionIsHigh) {
-    QrEngine.encode(payload.ifBlank { "https://qrstudio.app" }, design.effectiveErrorCorrectionIsHigh)
+  val safePayload = payload.ifBlank { "https://qrstudio.app" }
+  val cacheKey = remember(
+    safePayload,
+    design.foregroundColor,
+    design.backgroundColor,
+    design.transparentBackground,
+    design.gradientEnabled,
+    design.gradientEndColor,
+    design.gradientDirection,
+    design.pixelStyle,
+    design.eyeStyle,
+    design.eyeColor,
+    design.logoPreset,
+  ) {
+    buildString {
+      append(safePayload.hashCode()).append(':')
+      append(safePayload.length).append(':')
+      append(design.foregroundColor).append(':')
+      append(design.backgroundColor).append(':')
+      append(design.transparentBackground).append(':')
+      append(design.gradientEnabled).append(':')
+      append(design.gradientEndColor).append(':')
+      append(design.gradientDirection.ordinal).append(':')
+      append(design.pixelStyle.ordinal).append(':')
+      append(design.eyeStyle.ordinal).append(':')
+      append(design.eyeColor).append(':')
+      append(design.logoPreset.ordinal)
+    }
   }
+
+  val cached = remember(cacheKey) { QrThumbnailCache.get(cacheKey) }
+  val thumbnailBitmap by produceState<ImageBitmap?>(initialValue = cached, key1 = cacheKey) {
+    if (value != null) return@produceState
+    val rendered = withContext(Dispatchers.Default) {
+      val matrix = QrEngine.encode(safePayload, design.effectiveErrorCorrectionIsHigh) ?: return@withContext null
+      val thumbDesign = design.copy(
+        quietZoneModules = 2,
+        captionText = "",
+        frameStyle = QrFrameStyle.NONE,
+        backgroundImageUri = null,
+        customLogoUri = null,
+      )
+      QrBitmapRenderer.renderBitmap(matrix, thumbDesign, widthPx = 144, context = null).asImageBitmap()
+    }
+    if (rendered != null) {
+      QrThumbnailCache.put(cacheKey, rendered)
+      value = rendered
+    }
+  }
+
   Box(
     modifier = modifier
       .size(size)
@@ -545,11 +673,20 @@ fun QrThumbnail(
       .padding(3.dp),
     contentAlignment = Alignment.Center,
   ) {
-    if (matrixState != null) {
-      QrMatrixCanvas(
-        matrix = matrixState,
-        design = design.copy(quietZoneModules = 2, captionText = ""),
+    val bmp = thumbnailBitmap
+    if (bmp != null) {
+      Image(
+        bitmap = bmp,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
         modifier = Modifier.fillMaxSize(),
+      )
+    } else {
+      Icon(
+        imageVector = Icons.Rounded.QrCode2,
+        contentDescription = null,
+        tint = Color(design.foregroundColor).copy(alpha = 0.28f),
+        modifier = Modifier.size(size * 0.55f),
       )
     }
   }

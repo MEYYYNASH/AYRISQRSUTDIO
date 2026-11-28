@@ -121,7 +121,7 @@ fun DynamicIslandNavigation(
     val targetWidth = if (currentTab == MainTab.HOME) 268.dp else expandedWidth
     val animatedWidth by animateDpAsState(
       targetValue = targetWidth,
-      animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 360f),
+      animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.85f, stiffness = 540f),
       label = "islandWidth",
     )
 
@@ -129,10 +129,10 @@ fun DynamicIslandNavigation(
       modifier = Modifier
         .width(animatedWidth)
         .shadow(
-          elevation = 22.dp,
+          elevation = 10.dp,
           shape = RoundedCornerShape(36.dp),
-          ambientColor = Color.Black.copy(alpha = 0.45f),
-          spotColor = Color.Black.copy(alpha = 0.45f),
+          ambientColor = Color.Black.copy(alpha = 0.32f),
+          spotColor = Color.Black.copy(alpha = 0.32f),
         )
         .clip(RoundedCornerShape(36.dp))
         .background(palette.island)
@@ -148,20 +148,20 @@ fun DynamicIslandNavigation(
       AnimatedVisibility(
         visible = showToolRow,
         enter = expandVertically(
-          animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.80f, stiffness = 380f),
+          animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.86f, stiffness = 520f),
           expandFrom = Alignment.Bottom,
-        ) + fadeIn(tween(durationMillis = if (reducedMotion) 0 else 240, delayMillis = if (reducedMotion) 0 else 50)),
+        ) + fadeIn(tween(durationMillis = if (reducedMotion) 0 else 160)),
         exit = shrinkVertically(
-          animationSpec = tween(durationMillis = if (reducedMotion) 0 else 260, easing = EaseOutEasing),
+          animationSpec = tween(durationMillis = if (reducedMotion) 0 else 170, easing = EaseOutEasing),
           shrinkTowards = Alignment.Bottom,
-        ) + fadeOut(tween(durationMillis = if (reducedMotion) 0 else 150)),
+        ) + fadeOut(tween(durationMillis = if (reducedMotion) 0 else 110)),
       ) {
         Column {
           AnimatedContent(
             targetState = currentTab,
             transitionSpec = {
-              val d = if (reducedMotion) 0 else 240
-              (fadeIn(tween(d, delayMillis = if (reducedMotion) 0 else 60, easing = EaseOutEasing)))
+              val d = if (reducedMotion) 0 else 160
+              fadeIn(tween(d, easing = EaseOutEasing))
                 .togetherWith(fadeOut(tween(d / 2, easing = EaseOutEasing)))
             },
             label = "islandContextPane",
@@ -287,53 +287,29 @@ private fun IslandTabItem(
 
   val bgColor by animateColorAsState(
     targetValue = if (selected) palette.accent else Color.Transparent,
-    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 450, easing = EaseOutEasing),
+    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 190, easing = EaseOutEasing),
     label = "tabBg",
   )
   val contentColor by animateColorAsState(
     targetValue = if (selected) Color.White else palette.inactiveTab,
-    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 350, easing = EaseOutEasing),
+    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 160, easing = EaseOutEasing),
     label = "tabFg",
-  )
-  val horizontalPad by animateDpAsState(
-    targetValue = if (selected) 17.dp else 12.dp,
-    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 550, easing = SpringEasing),
-    label = "tabPad",
   )
 
   val iconScale = remember { Animatable(1f) }
-  val iconRotation = remember { Animatable(0f) }
-
   LaunchedEffect(selected) {
     if (selected && !reducedMotion) {
-      iconScale.snapTo(0.62f)
-      iconRotation.snapTo(-14f)
-      iconScale.animateTo(1f, tween(600, easing = SpringEasing))
+      iconScale.snapTo(0.84f)
+      iconScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 620f))
     } else {
       iconScale.snapTo(1f)
-      iconRotation.snapTo(0f)
     }
   }
-  LaunchedEffect(selected) {
-    if (selected && !reducedMotion) {
-      iconRotation.animateTo(0f, tween(600, easing = SpringEasing))
-    }
-  }
-
-  val glowMod = if (selected) {
-    Modifier.shadow(
-      elevation = 10.dp,
-      shape = RoundedCornerShape(28.dp),
-      ambientColor = palette.accent.copy(alpha = 0.55f),
-      spotColor = palette.accent.copy(alpha = 0.65f),
-    )
-  } else Modifier
 
   Row(
     modifier = modifier
       .height(48.dp)
       .defaultMinSize(minWidth = 48.dp)
-      .then(glowMod)
       .clip(RoundedCornerShape(28.dp))
       .background(bgColor)
       .clickable(
@@ -341,7 +317,7 @@ private fun IslandTabItem(
         indication = null,
         onClick = onClick,
       )
-      .padding(horizontal = horizontalPad),
+      .padding(horizontal = if (selected) 15.dp else 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.Center,
   ) {
@@ -352,18 +328,18 @@ private fun IslandTabItem(
       modifier = Modifier
         .size(22.dp)
         .graphicsLayer {
-          scaleX = iconScale.value
-          scaleY = iconScale.value
-          rotationZ = iconRotation.value
+          val s = iconScale.value
+          scaleX = s
+          scaleY = s
         },
     )
     AnimatedVisibility(
       visible = selected,
-      enter = fadeIn(tween(if (reducedMotion) 0 else 300, delayMillis = 60)),
-      exit = fadeOut(tween(if (reducedMotion) 0 else 180)),
+      enter = fadeIn(tween(if (reducedMotion) 0 else 160)),
+      exit = fadeOut(tween(if (reducedMotion) 0 else 110)),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(7.dp))
         Text(
           text = label,
           color = Color.White,

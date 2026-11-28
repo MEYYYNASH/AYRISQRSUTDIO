@@ -43,6 +43,10 @@ import com.example.update.UpdateDownloadState
 import com.example.update.UpdateHeroState
 import com.example.update.UpdateSheetUiState
 import com.example.update.UpdateTab
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -55,7 +59,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 
 enum class MainTab(val index: Int) {
   HOME(0),
@@ -253,6 +259,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectTab(tab: MainTab) {
+    if (tab == MainTab.SCAN) {
+      val scan = _scanState.value
+      if (scan.isPaused && scan.activeResult == null && scan.multiChoices.isEmpty()) {
+        _scanState.update { it.copy(isPaused = false) }
+      }
+    }
     if (tab == _currentTab.value) {
       _islandToolsVisible.value = true
       return
@@ -489,6 +501,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private fun recomputeLivePreview(immediatePayload: String? = null) {
     encodeJob?.cancel()
     encodeJob = viewModelScope.launch {
+      // Collapse rapid keystrokes / slider drags so typing and design sliders stay 60fps smooth.
+      if (immediatePayload == null) {
+        delay(65)
+      }
       val state = _createState.value
       val validation = QrPayloadEncoder.encodeAndValidate(state.selectedType, state.form)
       val payload = immediatePayload ?: if (validation.isValid) validation.payload else ""
@@ -498,19 +514,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         return@launch
       }
+
+      // Phase 1: fast matrix encode + instant pure-math contrast report (no 512px bitmap allocation)
       val matrix = withContext(Dispatchers.Default) {
         QrEngine.encode(payload, state.design.effectiveErrorCorrectionIsHigh)
       }
-      val report = withContext(Dispatchers.Default) {
-        QrReadabilityChecker.evaluate(matrix, state.design, payload, getApplication(), verifyDecode = true)
+      val fastReport = withContext(Dispatchers.Default) {
+        QrReadabilityChecker.evaluate(matrix, state.design, payload, getApplication(), verifyDecode = false)
       }
       _createState.update {
         it.copy(
           payload = payload,
           suggestedTitle = validation.suggestedTitle.ifBlank { it.suggestedTitle },
           matrix = matrix,
-          readability = report,
+          readability = fastReport,
         )
+      }
+
+      // Phase 2: full bitmap round-trip decode verification only after user pauses editing
+      delay(420)
+      val verifiedReport = withContext(Dispatchers.Default) {
+        QrReadabilityChecker.evaluate(matrix, state.design, payload, getApplication(), verifyDecode = true)
+      }
+      _createState.update {
+        if (it.payload == payload && it.design == state.design) {
+          it.copy(readability = verifiedReport)
+        } else {
+          it
+        }
       }
     }
   }
@@ -575,20 +606,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun decodeGalleryImage(context: Context, uri: Uri) {
     viewModelScope.launch {
       val codes = withContext(Dispatchers.IO) {
-        val bmp = com.example.qr.QrBitmapRenderer.loadBitmapFromUri(context, uri.toString())
-          ?: return@withContext emptyList()
-        val found = QrEngine.decodeAllFromBitmap(bmp)
-        bmp.recycle()
-        found
+        val found = LinkedHashSet<String>()
+
+        // 1) ML Kit file-path scan (automatically respects EXIF orientation and handles angled/blurry QR)
+        try {
+          val mlScanner = BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder()
+              .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+              .build()
+          )
+          try {
+            val fileInput = InputImage.fromFilePath(context, uri)
+            val mlResults = suspendCancellableCoroutine<List<String>> { cont ->
+              mlScanner.process(fileInput)
+                .addOnSuccessListener { barcodes ->
+                  val raw = barcodes.mapNotNull { b ->
+                    b.rawValue?.takeIf { it.isNotBlank() }
+                      ?: b.rawBytes?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() }
+                  }
+                  if (cont.isActive) cont.resume(raw)
+                }
+                .addOnFailureListener {
+                  if (cont.isActive) cont.resume(emptyList())
+                }
+            }
+            found.addAll(mlResults)
+          } finally {
+            mlScanner.close()
+          }
+        } catch (_: Exception) {
+        }
+
+        // 2) ZXing high-res fallback (handles inverted light-on-dark QR & offline devices without Play Services)
+        if (found.isEmpty()) {
+          val bmp = com.example.qr.QrBitmapRenderer.loadBitmapFromUri(context, uri.toString(), maxDimension = 2048)
+          if (bmp != null) {
+            try {
+              found.addAll(QrEngine.decodeAllFromBitmap(bmp))
+            } finally {
+              bmp.recycle()
+            }
+          }
+        }
+
+        found.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
       }
+
       if (codes.isEmpty()) {
         showToast("No QR code found in selected image", isError = true)
       } else {
         val parsed = codes.map { QrPayloadParser.parse(it) }
         if (parsed.size == 1) {
-          _scanState.update { it.copy(isPaused = true, activeResult = parsed.first()) }
+          _scanState.update {
+            it.copy(
+              isPaused = true,
+              activeResult = parsed.first(),
+              detectionPulseNonce = it.detectionPulseNonce + 1,
+            )
+          }
         } else {
-          _scanState.update { it.copy(isPaused = true, multiChoices = parsed) }
+          _scanState.update {
+            it.copy(
+              isPaused = true,
+              multiChoices = parsed,
+              detectionPulseNonce = it.detectionPulseNonce + 1,
+            )
+          }
         }
       }
     }

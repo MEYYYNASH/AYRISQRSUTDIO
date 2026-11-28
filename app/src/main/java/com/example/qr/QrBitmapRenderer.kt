@@ -488,7 +488,7 @@ object QrBitmapRenderer {
     }
   }
 
-  fun loadBitmapFromUri(context: Context, uriString: String): Bitmap? {
+  fun loadBitmapFromUri(context: Context, uriString: String, maxDimension: Int = 1024): Bitmap? {
     return try {
       val uri = Uri.parse(uriString)
       context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -496,7 +496,7 @@ object QrBitmapRenderer {
         BitmapFactory.decodeStream(stream, null, opts)
         val maxDim = maxOf(opts.outWidth, opts.outHeight)
         var sample = 1
-        while (maxDim / sample > 1024) sample *= 2
+        while (maxDim / sample > maxDimension) sample *= 2
         context.contentResolver.openInputStream(uri)?.use { stream2 ->
           BitmapFactory.decodeStream(stream2, null, BitmapFactory.Options().apply { inSampleSize = sample })
         }

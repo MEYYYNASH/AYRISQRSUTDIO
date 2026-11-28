@@ -12,8 +12,11 @@ import androidx.annotation.OptIn
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
@@ -30,6 +33,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,9 +56,9 @@ import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,13 +66,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -78,6 +83,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -90,6 +97,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.ParsedQrContent
+import com.example.qr.QrEngine
 import com.example.ui.ScanUiState
 import com.example.ui.components.QrAnimatedCounter
 import com.example.ui.components.QrMotion
@@ -107,6 +115,9 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @Composable
 fun ScanScreen(
@@ -159,6 +170,23 @@ fun ScanScreen(
     }
   }
 
+  // Reusable ToneGenerator released cleanly on dispose (prevents native audio leak)
+  val toneGenerator = remember {
+    try {
+      ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
+    } catch (_: Exception) {
+      null
+    }
+  }
+  DisposableEffect(toneGenerator) {
+    onDispose {
+      try {
+        toneGenerator?.release()
+      } catch (_: Exception) {
+      }
+    }
+  }
+
   // Feedback on detection
   val reticleScale = remember { Animatable(1f) }
   LaunchedEffect(scanState.detectionPulseNonce) {
@@ -168,29 +196,16 @@ fun ScanScreen(
       }
       if (soundEnabled) {
         try {
-          val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
-          tone.startTone(ToneGenerator.TONE_PROP_ACK, 120)
+          toneGenerator?.startTone(ToneGenerator.TONE_PROP_ACK, 120)
         } catch (_: Exception) {
         }
       }
       if (!reducedMotion) {
-        reticleScale.animateTo(0.88f, tween(120, easing = SpringEasing))
-        reticleScale.animateTo(1f, tween(220, easing = SpringEasing))
+        reticleScale.animateTo(0.9f, tween(90, easing = SpringEasing))
+        reticleScale.animateTo(1f, tween(180, easing = SpringEasing))
       }
     }
   }
-
-  // Sweeping scan line animation (2.2s alternating)
-  val infiniteTransition = rememberInfiniteTransition(label = "scanLine")
-  val scanLineProgress by infiniteTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 2200, easing = EaseOutEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "scanProgress",
-  )
 
   var boundCamera by remember { mutableStateOf<Camera?>(null) }
 
@@ -203,7 +218,13 @@ fun ScanScreen(
 
   LaunchedEffect(boundCamera, scanState.zoomRatio) {
     try {
-      boundCamera?.cameraControl?.setZoomRatio(scanState.zoomRatio)
+      val zoomState = boundCamera?.cameraInfo?.zoomState?.value
+      val clamped = if (zoomState != null) {
+        scanState.zoomRatio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+      } else {
+        scanState.zoomRatio
+      }
+      boundCamera?.cameraControl?.setZoomRatio(clamped)
     } catch (_: Exception) {
     }
   }
@@ -217,260 +238,192 @@ fun ScanScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item {
+    item(key = "scan_header") {
       QrStaggeredReveal(index = 0) {
-      Row(
-        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = strings.tabScan,
-          color = palette.text,
-          fontSize = 30.sp,
-          fontWeight = FontWeight.ExtraBold,
-          letterSpacing = (-0.9).sp,
-          modifier = Modifier.weight(1f),
-        )
-        Surface(
-          shape = CircleShape,
-          color = palette.card,
-          border = qrCardBorder(),
-          modifier = Modifier
-            .size(40.dp)
-            .qrCardElevation(CircleShape, 6.dp)
-            .qrPressFeedback(onToggleCameraFacing)
-            .testTag("scan_switch_camera"),
+        Row(
+          modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Cameraswitch, contentDescription = "Switch camera", tint = palette.text, modifier = Modifier.size(20.dp))
+          Text(
+            text = strings.tabScan,
+            color = palette.text,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.9).sp,
+            modifier = Modifier.weight(1f),
+          )
+          Surface(
+            shape = CircleShape,
+            color = palette.card,
+            border = qrCardBorder(),
+            modifier = Modifier
+              .size(48.dp)
+              .qrPressFeedback(onToggleCameraFacing)
+              .testTag("scan_switch_camera"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                Icons.Rounded.Cameraswitch,
+                contentDescription = "Switch camera",
+                tint = palette.text,
+                modifier = Modifier.size(20.dp),
+              )
+            }
           }
         }
-      }
       }
     }
 
     // Camera viewfinder 420dp high, radius 30dp
-    item {
+    item(key = "scan_viewfinder") {
       QrStaggeredReveal(index = 1) {
-      val flashBorder = if (scanState.flashlightOn) {
-        Modifier
-          .shadow(18.dp, RoundedCornerShape(30.dp), ambientColor = Color.White, spotColor = Color.White)
-          .border(3.dp, Color.White, RoundedCornerShape(30.dp))
-      } else {
-        Modifier.shadow(16.dp, RoundedCornerShape(30.dp), ambientColor = palette.accent.copy(alpha = 0.25f), spotColor = palette.accent.copy(alpha = 0.25f))
-      }
+        val flashBorder = if (scanState.flashlightOn) {
+          Modifier.border(2.5.dp, Color.White, RoundedCornerShape(30.dp))
+        } else {
+          Modifier.border(1.dp, palette.accent.copy(alpha = 0.25f), RoundedCornerShape(30.dp))
+        }
 
-      Box(
-        modifier = Modifier
-          .widthIn(max = 600.dp)
-          .fillMaxWidth()
-          .height(420.dp)
-          .then(flashBorder)
-          .clip(RoundedCornerShape(30.dp))
-          .background(Color(0xFF0B1020)),
-        contentAlignment = Alignment.Center,
-      ) {
-        AnimatedContent(
-          targetState = hasCameraPermission,
-          transitionSpec = { QrMotion.crossfadeSpec(reducedMotion) },
-          label = "scanViewfinderCrossfade",
-          modifier = Modifier.fillMaxSize(),
-        ) { granted ->
-          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (granted) {
-              CameraScannerPreview(
-                isPaused = scanState.isPaused,
-                useFrontCamera = scanState.isFrontCamera,
-                lifecycleOwner = lifecycleOwner,
-                onCameraBound = { boundCamera = it },
-                onCodesDetected = onCodesDetected,
-                modifier = Modifier.fillMaxSize(),
-              )
+        Box(
+          modifier = Modifier
+            .widthIn(max = 600.dp)
+            .fillMaxWidth()
+            .height(420.dp)
+            .shadow(10.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.2f))
+            .clip(RoundedCornerShape(30.dp))
+            .then(flashBorder)
+            .background(Color(0xFF0B1020)),
+          contentAlignment = Alignment.Center,
+        ) {
+          AnimatedContent(
+            targetState = hasCameraPermission,
+            transitionSpec = { QrMotion.crossfadeSpec(reducedMotion) },
+            label = "scanViewfinderCrossfade",
+            modifier = Modifier.fillMaxSize(),
+          ) { granted ->
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+              if (granted) {
+                CameraScannerPreview(
+                  isPaused = scanState.isPaused,
+                  useFrontCamera = scanState.isFrontCamera,
+                  lifecycleOwner = lifecycleOwner,
+                  onCameraBound = { boundCamera = it },
+                  onCodesDetected = onCodesDetected,
+                  modifier = Modifier.fillMaxSize(),
+                )
 
-              // Reticle 200x200 with 4 white corner brackets (38dp, 4dp stroke, 12dp radius) & scan line
-              Box(
-                modifier = Modifier
-                  .size(200.dp)
-                  .scale(reticleScale.value),
-              ) {
-            val accentColor = palette.accent
-            val lineFraction = if (scanState.isPaused || reducedMotion) 0.5f else scanLineProgress
-            val lineAlpha = if (scanState.isPaused) 0.35f else 1f
+                // Isolated reticle overlay so the infinite scan animation only invalidates Draw,
+                // never recomposing ScanScreen or CameraScannerPreview.
+                ScanReticleOverlay(
+                  isPaused = scanState.isPaused,
+                  reducedMotion = reducedMotion,
+                  accentColor = palette.accent,
+                  scaleProvider = { reticleScale.value },
+                  modifier = Modifier.size(220.dp),
+                )
 
-            Canvas(modifier = Modifier.fillMaxSize()) {
-              val strokePx = 4.dp.toPx()
-              val armPx = 38.dp.toPx()
-              val cornerR = 12.dp.toPx()
-
-              // Top-Left bracket
-              drawPath(
-                Path().apply {
-                  moveTo(0f, armPx)
-                  lineTo(0f, cornerR)
-                  quadraticTo(0f, 0f, cornerR, 0f)
-                  lineTo(armPx, 0f)
-                },
-                color = Color.White,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-              )
-              // Top-Right bracket
-              drawPath(
-                Path().apply {
-                  moveTo(size.width - armPx, 0f)
-                  lineTo(size.width - cornerR, 0f)
-                  quadraticTo(size.width, 0f, size.width, cornerR)
-                  lineTo(size.width, armPx)
-                },
-                color = Color.White,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-              )
-              // Bottom-Left bracket
-              drawPath(
-                Path().apply {
-                  moveTo(0f, size.height - armPx)
-                  lineTo(0f, size.height - cornerR)
-                  quadraticTo(0f, size.height, cornerR, size.height)
-                  lineTo(armPx, size.height)
-                },
-                color = Color.White,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-              )
-              // Bottom-Right bracket
-              drawPath(
-                Path().apply {
-                  moveTo(size.width - armPx, size.height)
-                  lineTo(size.width - cornerR, size.height)
-                  quadraticTo(size.width, size.height, size.width, size.height - cornerR)
-                  lineTo(size.width, size.height - armPx)
-                },
-                color = Color.White,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-              )
-
-              // Gradient scan line with glow
-              val yPos = 14.dp.toPx() + (size.height - 28.dp.toPx()) * lineFraction
-              drawRect(
-                brush = Brush.verticalGradient(
-                  listOf(
-                    Color.Transparent,
-                    accentColor.copy(alpha = 0.35f * lineAlpha),
-                    Color.Transparent,
-                  ),
-                  startY = yPos - 16.dp.toPx(),
-                  endY = yPos + 16.dp.toPx(),
-                ),
-                topLeft = Offset(10.dp.toPx(), yPos - 16.dp.toPx()),
-                size = Size(size.width - 20.dp.toPx(), 32.dp.toPx()),
-              )
-              drawRoundRect(
-                brush = Brush.horizontalGradient(
-                  listOf(Color.Transparent, accentColor.copy(alpha = lineAlpha), Color.White.copy(alpha = lineAlpha), accentColor.copy(alpha = lineAlpha), Color.Transparent)
-                ),
-                topLeft = Offset(10.dp.toPx(), yPos),
-                size = Size(size.width - 20.dp.toPx(), 3.dp.toPx()),
-                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-              )
-            }
-          }
-
-          // Hint badge at bottom of camera frame
-          Box(
-            modifier = Modifier
-              .align(Alignment.BottomCenter)
-              .padding(bottom = 18.dp)
-              .clip(CircleShape)
-              .background(Color.Black.copy(alpha = 0.55f))
-              .padding(horizontal = 16.dp, vertical = 7.dp),
-          ) {
-            AnimatedContent(
-              targetState = scanState.isPaused,
-              transitionSpec = {
-                val dur = if (reducedMotion) 0 else 200
-                fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
-              },
-              label = "scanHintText",
-            ) { paused ->
-              Text(
-                text = if (paused) strings.scanningPaused else strings.pointAtQr,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-              )
-            }
-          }
-            } else {
-              Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-              ) {
+                // Hint badge at bottom of camera frame
                 Box(
                   modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(palette.accent.copy(alpha = 0.2f)),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
-                }
-                Text(
-                  text = strings.cameraPermissionNeeded,
-                  color = Color.White.copy(alpha = 0.9f),
-                  fontSize = 14.5.sp,
-                  textAlign = TextAlign.Center,
-                )
-                Row(
-                  modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 18.dp)
                     .clip(CircleShape)
-                    .background(palette.accent)
-                    .qrPressFeedback { permissionLauncher.launch(Manifest.permission.CAMERA) }
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .testTag("grant_camera_permission_btn"),
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .padding(horizontal = 16.dp, vertical = 7.dp),
                 ) {
-                  Text(strings.grantCameraPermission, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                  AnimatedContent(
+                    targetState = scanState.isPaused,
+                    transitionSpec = {
+                      val dur = if (reducedMotion) 0 else 160
+                      fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
+                    },
+                    label = "scanHintText",
+                  ) { paused ->
+                    Text(
+                      text = if (paused) strings.scanningPaused else strings.pointAtQr,
+                      color = Color.White,
+                      fontSize = 13.sp,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                  }
                 }
-                Row(
-                  modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
-                    .qrPressFeedback {
-                      galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                  verticalAlignment = Alignment.CenterVertically,
+              } else {
+                Column(
+                  modifier = Modifier.padding(24.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                  Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                  Spacer(Modifier.width(6.dp))
-                  Text(strings.scanFromGallery, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                  Box(
+                    modifier = Modifier
+                      .size(64.dp)
+                      .clip(RoundedCornerShape(20.dp))
+                      .background(palette.accent.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(
+                      Icons.Rounded.QrCodeScanner,
+                      contentDescription = null,
+                      tint = Color.White,
+                      modifier = Modifier.size(32.dp),
+                    )
+                  }
+                  Text(
+                    text = strings.cameraPermissionNeeded,
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 14.5.sp,
+                    textAlign = TextAlign.Center,
+                  )
+                  Row(
+                    modifier = Modifier
+                      .clip(CircleShape)
+                      .background(palette.accent)
+                      .qrPressFeedback { permissionLauncher.launch(Manifest.permission.CAMERA) }
+                      .padding(horizontal = 20.dp, vertical = 12.dp)
+                      .testTag("grant_camera_permission_btn"),
+                  ) {
+                    Text(strings.grantCameraPermission, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                  }
+                  Row(
+                    modifier = Modifier
+                      .clip(CircleShape)
+                      .background(Color.White.copy(alpha = 0.14f))
+                      .qrPressFeedback {
+                        galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                      }
+                      .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.scanFromGallery, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                  }
                 }
               }
             }
           }
         }
       }
-      }
     }
 
     // Stats row beneath (Scanned, Created)
-    item {
+    item(key = "scan_stats") {
       QrStaggeredReveal(index = 2) {
-      Row(
-        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        StatCard(
-          label = strings.scannedCount,
-          count = scannedCount,
-          icon = Icons.Rounded.QrCodeScanner,
-          modifier = Modifier.weight(1f),
-        )
-        StatCard(
-          label = strings.createdCount,
-          count = createdCount,
-          icon = Icons.Rounded.QrCode2,
-          modifier = Modifier.weight(1f),
-        )
-      }
+        Row(
+          modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          StatCard(
+            label = strings.scannedCount,
+            count = scannedCount,
+            icon = Icons.Rounded.QrCodeScanner,
+            modifier = Modifier.weight(1f),
+          )
+          StatCard(
+            label = strings.createdCount,
+            count = createdCount,
+            icon = Icons.Rounded.QrCode2,
+            modifier = Modifier.weight(1f),
+          )
+        }
       }
     }
   }
@@ -508,6 +461,101 @@ fun ScanScreen(
           Text(strings.cancel, color = palette.muted)
         }
       },
+    )
+  }
+}
+
+@Composable
+private fun ScanReticleOverlay(
+  isPaused: Boolean,
+  reducedMotion: Boolean,
+  accentColor: Color,
+  scaleProvider: () -> Float,
+  modifier: Modifier = Modifier,
+) {
+  val animateLine = !isPaused && !reducedMotion
+  val lineProgressState = if (animateLine) {
+    val infiniteTransition = rememberInfiniteTransition(label = "scanLine")
+    infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 2000, easing = EaseOutEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+      label = "scanProgress",
+    )
+  } else {
+    remember { mutableStateOf(0.5f) }
+  }
+
+  val bracketPath = remember { Path() }
+  val lineAlpha = if (isPaused) 0.35f else 1f
+
+  Canvas(
+    modifier = modifier.graphicsLayer {
+      val s = scaleProvider()
+      scaleX = s
+      scaleY = s
+    },
+  ) {
+    val strokePx = 4.dp.toPx()
+    val armPx = 38.dp.toPx()
+    val cornerR = 12.dp.toPx()
+    val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+
+    bracketPath.reset()
+    // Top-Left
+    bracketPath.moveTo(0f, armPx)
+    bracketPath.lineTo(0f, cornerR)
+    bracketPath.quadraticTo(0f, 0f, cornerR, 0f)
+    bracketPath.lineTo(armPx, 0f)
+    // Top-Right
+    bracketPath.moveTo(size.width - armPx, 0f)
+    bracketPath.lineTo(size.width - cornerR, 0f)
+    bracketPath.quadraticTo(size.width, 0f, size.width, cornerR)
+    bracketPath.lineTo(size.width, armPx)
+    // Bottom-Left
+    bracketPath.moveTo(0f, size.height - armPx)
+    bracketPath.lineTo(0f, size.height - cornerR)
+    bracketPath.quadraticTo(0f, size.height, cornerR, size.height)
+    bracketPath.lineTo(armPx, size.height)
+    // Bottom-Right
+    bracketPath.moveTo(size.width - armPx, size.height)
+    bracketPath.lineTo(size.width - cornerR, size.height)
+    bracketPath.quadraticTo(size.width, size.height, size.width, size.height - cornerR)
+    bracketPath.lineTo(size.width, size.height - armPx)
+
+    drawPath(path = bracketPath, color = Color.White, style = stroke)
+
+    val lineFraction = lineProgressState.value
+    val yPos = 14.dp.toPx() + (size.height - 28.dp.toPx()) * lineFraction
+    drawRect(
+      brush = Brush.verticalGradient(
+        listOf(
+          Color.Transparent,
+          accentColor.copy(alpha = 0.32f * lineAlpha),
+          Color.Transparent,
+        ),
+        startY = yPos - 14.dp.toPx(),
+        endY = yPos + 14.dp.toPx(),
+      ),
+      topLeft = Offset(10.dp.toPx(), yPos - 14.dp.toPx()),
+      size = Size(size.width - 20.dp.toPx(), 28.dp.toPx()),
+    )
+    drawRoundRect(
+      brush = Brush.horizontalGradient(
+        listOf(
+          Color.Transparent,
+          accentColor.copy(alpha = lineAlpha),
+          Color.White.copy(alpha = lineAlpha),
+          accentColor.copy(alpha = lineAlpha),
+          Color.Transparent,
+        ),
+      ),
+      topLeft = Offset(10.dp.toPx(), yPos),
+      size = Size(size.width - 20.dp.toPx(), 3.dp.toPx()),
+      cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
     )
   }
 }
@@ -554,13 +602,27 @@ private fun CameraScannerPreview(
   isPaused: Boolean,
   useFrontCamera: Boolean,
   lifecycleOwner: androidx.lifecycle.LifecycleOwner,
-  onCameraBound: (Camera) -> Unit,
+  onCameraBound: (Camera?) -> Unit,
   onCodesDetected: (List<String>) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
-  val previewView = remember { PreviewView(context) }
-  val executor = remember { Executors.newSingleThreadExecutor() }
+  val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+
+  // Always-fresh state refs so the ImageAnalysis.Analyzer never captures stale values.
+  val latestPaused by rememberUpdatedState(isPaused)
+  val latestOnCodesDetected by rememberUpdatedState(onCodesDetected)
+  val latestOnCameraBound by rememberUpdatedState(onCameraBound)
+
+  // TextureView (COMPATIBLE) renders reliably inside clipped & animated Compose containers.
+  val previewView = remember(context) {
+    PreviewView(context).apply {
+      implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+      scaleType = PreviewView.ScaleType.FILL_CENTER
+    }
+  }
+
+  val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
   val scanner = remember {
     BarcodeScanning.getClient(
       BarcodeScannerOptions.Builder()
@@ -569,63 +631,278 @@ private fun CameraScannerPreview(
     )
   }
 
-  DisposableEffect(Unit) {
-    onDispose {
-      executor.shutdown()
-      scanner.close()
+  var activeCamera by remember { mutableStateOf<Camera?>(null) }
+  var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+  var cameraError by remember { mutableStateOf<String?>(null) }
+  var retryNonce by remember { mutableIntStateOf(0) }
+  var tapFocusPoint by remember { mutableStateOf<Offset?>(null) }
+  val focusRingAlpha = remember { Animatable(0f) }
+
+  LaunchedEffect(tapFocusPoint) {
+    if (tapFocusPoint != null) {
+      focusRingAlpha.snapTo(1f)
+      focusRingAlpha.animateTo(0f, tween(durationMillis = 650, easing = EaseOutEasing))
+      tapFocusPoint = null
     }
   }
 
-  LaunchedEffect(useFrontCamera) {
+  val isDisposed = remember { AtomicBoolean(false) }
+
+  DisposableEffect(Unit) {
+    isDisposed.set(false)
+    onDispose {
+      isDisposed.set(true)
+      try {
+        boundProvider?.unbindAll()
+      } catch (_: Exception) {
+      }
+      latestOnCameraBound(null)
+      analysisExecutor.shutdown()
+      try {
+        scanner.close()
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  LaunchedEffect(useFrontCamera, lifecycleOwner, retryNonce) {
+    cameraError = null
     val providerFuture = ProcessCameraProvider.getInstance(context)
     providerFuture.addListener({
+      if (isDisposed.get()) return@addListener
       try {
         val cameraProvider = providerFuture.get()
+        boundProvider = cameraProvider
+
         val preview = Preview.Builder().build().also {
           it.surfaceProvider = previewView.surfaceProvider
         }
-        val selector = if (useFrontCamera) {
+
+        val preferredSelector = if (useFrontCamera) {
           CameraSelector.DEFAULT_FRONT_CAMERA
         } else {
           CameraSelector.DEFAULT_BACK_CAMERA
         }
+        val selector = when {
+          cameraProvider.hasCamera(preferredSelector) -> preferredSelector
+          cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
+          cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
+          else -> {
+            cameraError = "No camera found on this device"
+            return@addListener
+          }
+        }
+
+        // Request crisp 720p frames so dense KHQR, vCard, and Khmer UTF-8 QR codes decode reliably.
+        val resolutionSelector = ResolutionSelector.Builder()
+          .setResolutionStrategy(
+            ResolutionStrategy(
+              android.util.Size(1280, 720),
+              ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+            )
+          )
+          .build()
+
         val analysis = ImageAnalysis.Builder()
+          .setResolutionSelector(resolutionSelector)
           .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
           .build()
 
-        analysis.setAnalyzer(executor) { imageProxy ->
-          if (isPaused) {
+        val frameCounter = AtomicInteger(0)
+        val mlKitUnavailable = AtomicBoolean(false)
+        var reusableYBuffer = ByteArray(0)
+
+        analysis.setAnalyzer(analysisExecutor) { imageProxy ->
+          if (isDisposed.get() || latestPaused) {
             imageProxy.close()
             return@setAnalyzer
           }
+
+          val frameIndex = frameCounter.incrementAndGet()
           val mediaImage = imageProxy.image
-          if (mediaImage != null) {
-            val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-            scanner.process(image)
-              .addOnSuccessListener { barcodes ->
-                val raw = barcodes.mapNotNull { it.rawValue }
-                if (raw.isNotEmpty()) {
-                  onCodesDetected(raw)
+          val width = imageProxy.width
+          val height = imageProxy.height
+          val yPlane = imageProxy.planes.firstOrNull()
+          val rowStride = yPlane?.rowStride ?: width
+
+          // Copy Y-plane into a reusable buffer on fallback frames (or when ML Kit failed)
+          // so we can run fast on-device ZXing decoding (including inverted QR codes) off the main thread.
+          val shouldPrepareFallback = mlKitUnavailable.get() || (frameIndex % 2 == 0)
+          var hasYCopy = false
+          if (shouldPrepareFallback && yPlane != null && width > 0 && height > 0) {
+            try {
+              val buffer = yPlane.buffer
+              val remaining = buffer.remaining()
+              if (remaining > 0) {
+                if (reusableYBuffer.size < remaining) {
+                  reusableYBuffer = ByteArray(remaining)
+                }
+                buffer.rewind()
+                buffer.get(reusableYBuffer, 0, remaining)
+                buffer.rewind()
+                hasYCopy = true
+              }
+            } catch (_: Exception) {
+              hasYCopy = false
+            }
+          }
+
+          fun dispatchDetected(values: List<String>) {
+            val clean = values.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (clean.isNotEmpty() && !isDisposed.get() && !latestPaused) {
+              mainExecutor.execute {
+                if (!isDisposed.get() && !latestPaused) {
+                  latestOnCodesDetected(clean)
                 }
               }
-              .addOnCompleteListener {
-                imageProxy.close()
-              }
-          } else {
-            imageProxy.close()
+            }
           }
+
+          fun runZxingFallback() {
+            if (!hasYCopy || isDisposed.get() || latestPaused) return
+            val decoded = QrEngine.decodeYuvFrame(
+              yPlane = reusableYBuffer,
+              width = width,
+              height = height,
+              rowStride = rowStride,
+              tryInverted = true,
+            )
+            if (decoded.isNotEmpty()) {
+              dispatchDetected(decoded)
+            }
+          }
+
+          if (mediaImage == null || mlKitUnavailable.get()) {
+            imageProxy.close()
+            runZxingFallback()
+            return@setAnalyzer
+          }
+
+          val inputImage = try {
+            InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+          } catch (_: Exception) {
+            imageProxy.close()
+            runZxingFallback()
+            return@setAnalyzer
+          }
+
+          scanner.process(inputImage)
+            .addOnSuccessListener(analysisExecutor) { barcodes ->
+              val rawValues = barcodes.mapNotNull { barcode ->
+                barcode.rawValue?.takeIf { it.isNotBlank() }
+                  ?: barcode.rawBytes?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() }
+              }
+              if (rawValues.isNotEmpty()) {
+                dispatchDetected(rawValues)
+              } else {
+                // ML Kit missed (e.g., inverted light-on-dark QR or low contrast) -> ZXing fallback
+                runZxingFallback()
+              }
+            }
+            .addOnFailureListener(analysisExecutor) {
+              // Play Services ML Kit module unavailable/offline -> seamlessly switch to on-device ZXing
+              mlKitUnavailable.set(true)
+              runZxingFallback()
+            }
+            .addOnCompleteListener(analysisExecutor) {
+              imageProxy.close()
+            }
         }
 
         cameraProvider.unbindAll()
         val camera = cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
-        onCameraBound(camera)
-      } catch (_: Exception) {
+        activeCamera = camera
+        latestOnCameraBound(camera)
+
+        // Kick off an initial center auto-focus so the QR locks immediately on open
+        previewView.post {
+          try {
+            val center = previewView.meteringPointFactory.createPoint(
+              previewView.width / 2f,
+              previewView.height / 2f,
+            )
+            val action = FocusMeteringAction.Builder(center, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+              .setAutoCancelDuration(3, TimeUnit.SECONDS)
+              .build()
+            camera.cameraControl.startFocusAndMetering(action)
+          } catch (_: Exception) {
+          }
+        }
+      } catch (e: Exception) {
+        cameraError = e.localizedMessage ?: "Unable to start camera"
       }
-    }, ContextCompat.getMainExecutor(context))
+    }, mainExecutor)
   }
 
-  AndroidView(
-    factory = { previewView },
-    modifier = modifier,
-  )
+  Box(modifier = modifier) {
+    AndroidView(
+      factory = { previewView },
+      modifier = Modifier
+        .fillMaxSize()
+        .pointerInput(activeCamera) {
+          detectTapGestures { offset ->
+            val cam = activeCamera ?: return@detectTapGestures
+            tapFocusPoint = offset
+            try {
+              val point = previewView.meteringPointFactory.createPoint(offset.x, offset.y)
+              val action = FocusMeteringAction.Builder(
+                point,
+                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+              )
+                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                .build()
+              cam.cameraControl.startFocusAndMetering(action)
+            } catch (_: Exception) {
+            }
+          }
+        },
+    )
+
+    // Tap-to-focus visual ring
+    tapFocusPoint?.let { point ->
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val alpha = focusRingAlpha.value
+        if (alpha > 0.01f) {
+          drawCircle(
+            color = Color.White.copy(alpha = alpha),
+            radius = 28.dp.toPx() * (1f + (1f - alpha) * 0.25f),
+            center = point,
+            style = Stroke(width = 2.dp.toPx()),
+          )
+        }
+      }
+    }
+
+    // Camera error recovery overlay
+    cameraError?.let { err ->
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(Color(0xE60B1020))
+          .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+      ) {
+        Text(
+          text = err,
+          color = Color.White,
+          fontSize = 14.sp,
+          textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.18f))
+            .clickable { retryNonce++ }
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(Icons.Rounded.Refresh, contentDescription = "Retry camera", tint = Color.White, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("Retry camera", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
+    }
+  }
 }

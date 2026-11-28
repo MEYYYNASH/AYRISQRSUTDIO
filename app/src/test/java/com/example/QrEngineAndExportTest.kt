@@ -183,12 +183,12 @@ class QrEngineAndExportTest {
 
   @Test
   fun `update service compares versions picks apk asset and parses github json`() {
-    assertEquals("1.1.3", UpdateConfig.CURRENT_VERSION)
-    assertEquals(7, UpdateConfig.CURRENT_VERSION_CODE)
+    assertEquals("1.1.4", UpdateConfig.CURRENT_VERSION)
+    assertEquals(8, UpdateConfig.CURRENT_VERSION_CODE)
     assertEquals("MEYYYNASH/AYRISQRSUTDIO", UpdateConfig.DEFAULT_REPO)
-    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.3") > 0)
-    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.3", "1.1.3"))
-    assertTrue(GitHubUpdateService.compareVersions("1.1.2", "1.1.3") < 0)
+    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.4") > 0)
+    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.4", "1.1.4"))
+    assertTrue(GitHubUpdateService.compareVersions("1.1.3", "1.1.4") < 0)
 
     val (apkUrl, apkSize) = GitHubUpdateService.pickBestDownloadUrlAndSize(
       assets = listOf(
@@ -446,11 +446,11 @@ class QrEngineAndExportTest {
     val mixedAssets = listOf(
       ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
       ReleaseAsset("app-debug.apk", "https://dl/app-debug.apk", 42_000_000L),
-      ReleaseAsset("QRStudio-v1.1.3.apk", "https://dl/QRStudio-v1.1.3.apk", 44_000_000L),
-      ReleaseAsset("QRStudio-v1.1.3.apk.sha256", "https://dl/QRStudio-v1.1.3.apk.sha256", 86L),
+      ReleaseAsset("QRStudio-v1.1.4.apk", "https://dl/QRStudio-v1.1.4.apk", 44_000_000L),
+      ReleaseAsset("QRStudio-v1.1.4.apk.sha256", "https://dl/QRStudio-v1.1.4.apk.sha256", 86L),
     )
-    val picked = GitHubUpdateService.pickBestAsset(mixedAssets, preferDebug = true, preferredTag = "v1.1.3")
-    assertEquals("QRStudio-v1.1.3.apk", picked?.name)
+    val picked = GitHubUpdateService.pickBestAsset(mixedAssets, preferDebug = true, preferredTag = "v1.1.4")
+    assertEquals("QRStudio-v1.1.4.apk", picked?.name)
 
     val legacyAssets = listOf(
       ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
@@ -459,12 +459,12 @@ class QrEngineAndExportTest {
     assertEquals("app-debug.apk", GitHubUpdateService.pickBestAsset(legacyAssets, preferDebug = true)?.name)
     assertEquals("app-release.apk", GitHubUpdateService.pickBestAsset(legacyAssets, preferDebug = false)?.name)
 
-    assertEquals("QRStudio-v1.1.3.apk", ApkUpdateDownloader.buildApkFileName("1.1.3"))
-    assertEquals("QRStudio-v1.1.3.apk", ApkUpdateDownloader.buildApkFileName("v1.1.3"))
+    assertEquals("QRStudio-v1.1.4.apk", ApkUpdateDownloader.buildApkFileName("1.1.4"))
+    assertEquals("QRStudio-v1.1.4.apk", ApkUpdateDownloader.buildApkFileName("v1.1.4"))
     assertEquals(
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       ApkUpdateDownloader.parseExpectedSha256(
-        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF  QRStudio-v1.1.3.apk\n",
+        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF  QRStudio-v1.1.4.apk\n",
       ),
     )
   }
@@ -498,5 +498,48 @@ class QrEngineAndExportTest {
         else -> Unit
       }
     }
+  }
+
+  @Test
+  fun `yuv camera fallback decodes standard inverted strided and khmer qr codes`() {
+    val payload = "https://qrstudio.app/scan/សួស្តី-1.1.4"
+    val matrix = QrEngine.encode(payload, highErrorCorrection = true)!!
+    val quiet = 4
+    val scale = 6
+    val width = (matrix.size + quiet * 2) * scale
+    val height = width
+    val rowStride = width + 16 // Simulate CameraX hardware stride padding
+
+    fun buildYPlane(inverted: Boolean): ByteArray {
+      val bytes = ByteArray(rowStride * height)
+      for (y in 0 until height) {
+        for (x in 0 until width) {
+          val mx = x / scale - quiet
+          val my = y / scale - quiet
+          val isDark = mx in 0 until matrix.size && my in 0 until matrix.size && matrix.get(mx, my)
+          val luma = if (isDark != inverted) 16 else 240
+          bytes[y * rowStride + x] = luma.toByte()
+        }
+      }
+      return bytes
+    }
+
+    val standardDecoded = QrEngine.decodeYuvFrame(
+      yPlane = buildYPlane(inverted = false),
+      width = width,
+      height = height,
+      rowStride = rowStride,
+      tryInverted = true,
+    )
+    assertEquals(listOf(payload), standardDecoded)
+
+    val invertedDecoded = QrEngine.decodeYuvFrame(
+      yPlane = buildYPlane(inverted = true),
+      width = width,
+      height = height,
+      rowStride = rowStride,
+      tryInverted = true,
+    )
+    assertEquals(listOf(payload), invertedDecoded)
   }
 }

@@ -85,18 +85,18 @@ fun QrToastHost(
     AnimatedVisibility(
       visible = toast != null,
       enter = slideInVertically(
-        animationSpec = tween(if (reducedMotion) 0 else 320, easing = SpringEasing),
+        animationSpec = tween(if (reducedMotion) 0 else 200, easing = SpringEasing),
         initialOffsetY = { -it * 2 },
-      ) + fadeIn(tween(if (reducedMotion) 0 else 200)),
+      ) + fadeIn(tween(if (reducedMotion) 0 else 150)),
       exit = slideOutVertically(
-        animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+        animationSpec = tween(if (reducedMotion) 0 else 150, easing = EaseOutEasing),
         targetOffsetY = { -it * 2 },
-      ) + fadeOut(tween(if (reducedMotion) 0 else 160)),
+      ) + fadeOut(tween(if (reducedMotion) 0 else 120)),
     ) {
       toast?.let { banner ->
         Row(
           modifier = Modifier
-            .shadow(12.dp, RoundedCornerShape(28.dp))
+            .shadow(8.dp, RoundedCornerShape(28.dp))
             .clip(RoundedCornerShape(28.dp))
             .background(if (banner.isError) palette.danger else palette.island)
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -130,20 +130,14 @@ fun Modifier.qrPressFeedback(onClick: () -> Unit): Modifier {
   val reducedMotion = isReducedMotion
   val view = LocalView.current
   val scale by animateFloatAsState(
-    targetValue = if (pressed && !reducedMotion) 0.955f else 1f,
-    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.68f, stiffness = 560f),
+    targetValue = if (pressed && !reducedMotion) 0.96f else 1f,
+    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 680f),
     label = "pressScale",
-  )
-  val alpha by animateFloatAsState(
-    targetValue = if (pressed && !reducedMotion) 0.92f else 1f,
-    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 120),
-    label = "pressAlpha",
   )
   return this
     .graphicsLayer {
       scaleX = scale
       scaleY = scale
-      this.alpha = alpha
     }
     .clickable(
       interactionSource = interactionSource,
