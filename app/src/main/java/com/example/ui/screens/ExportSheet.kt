@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -48,12 +50,16 @@ import androidx.compose.ui.unit.sp
 import com.example.qr.ExportFormat
 import com.example.qr.ExportResult
 import com.example.qr.PdfPaperSize
+import com.example.qr.QrEngine
 import com.example.qr.QrExporter
 import com.example.ui.ExportSheetState
+import com.example.ui.components.QrCodePreviewCard
+import com.example.ui.components.QrExportStyleCustomizer
 import com.example.ui.components.ReadabilityStatusBanner
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.appStrings
+import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrPalette
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,6 +83,14 @@ fun ExportSheet(
   var customResText by remember(state.pngSizePx) { mutableStateOf(state.pngSizePx.toString()) }
   var customPdfWidthText by remember(state.pdfWidthPt) { mutableStateOf(state.pdfWidthPt.toString()) }
   var customPdfHeightText by remember(state.pdfHeightPt) { mutableStateOf(state.pdfHeightPt.toString()) }
+
+  val effectivePreviewDesign = remember(state.design, state.transparentBg) {
+    state.design.copy(transparentBackground = state.transparentBg)
+  }
+  val previewMatrix = remember(state.payload, effectivePreviewDesign.effectiveErrorCorrectionIsHigh) {
+    val safePayload = state.payload.ifBlank { "https://qrstudio.app" }
+    QrEngine.encode(safePayload, effectivePreviewDesign.effectiveErrorCorrectionIsHigh)
+  }
 
   val saveFileLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.CreateDocument(state.format.mimeType),
@@ -106,12 +120,69 @@ fun ExportSheet(
     Column(
       modifier = Modifier
         .fillMaxWidth()
+        .navigationBarsPadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)
         .padding(bottom = 28.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       Text(strings.export, color = palette.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+
+      // Live Pre-Export QR Preview
+      Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = palette.background,
+        border = qrCardBorder(),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("export_live_preview"),
+      ) {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 14.dp, horizontal = 12.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          QrCodePreviewCard(
+            matrix = previewMatrix,
+            design = effectivePreviewDesign,
+            maxQrWidth = 152.dp,
+          )
+        }
+      }
+
+      // Pre-Export Foreground/Background Colors & Frame Patterns Customizer
+      QrExportStyleCustomizer(
+        design = state.design,
+        initialDesign = state.initialDesign,
+        transparentBackground = state.transparentBg,
+        isKhmer = isKhmer,
+        onUpdateDesign = { transform ->
+          onUpdateConfig { current ->
+            val updated = transform(current.design)
+            current.copy(
+              design = updated,
+              transparentBg = updated.transparentBackground,
+            )
+          }
+        },
+        onTransparentBackgroundChange = { transparent ->
+          onUpdateConfig { current ->
+            current.copy(
+              transparentBg = transparent,
+              design = current.design.copy(transparentBackground = transparent),
+            )
+          }
+        },
+        onReset = {
+          onUpdateConfig { current ->
+            current.copy(
+              design = current.initialDesign,
+              transparentBg = current.initialDesign.transparentBackground,
+            )
+          }
+        },
+      )
 
       // Format Segmented Control
       Row(
@@ -175,8 +246,16 @@ fun ExportSheet(
             Text("Transparent background", color = palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
             Switch(
               checked = state.transparentBg,
-              onCheckedChange = { on -> onUpdateConfig { it.copy(transparentBg = on) } },
+              onCheckedChange = { on ->
+                onUpdateConfig {
+                  it.copy(
+                    transparentBg = on,
+                    design = it.design.copy(transparentBackground = on),
+                  )
+                }
+              },
               colors = SwitchDefaults.colors(checkedTrackColor = palette.accent),
+              modifier = Modifier.testTag("export_transparent_switch"),
             )
           }
         }

@@ -48,13 +48,21 @@ object QrExporter {
   fun buildSvgString(matrix: QrMatrix, design: QrDesignConfig, sizePx: Int = 1024): String {
     val quiet = design.quietZoneModules.coerceAtLeast(4)
     val totalModules = matrix.size + quiet * 2
-    val hasCaption = design.captionText.isNotBlank()
-    val captionHeight = if (hasCaption) 120 else 0
+    val isScanBadge = design.frameStyle == QrFrameStyle.SCAN_BADGE
+    val hasCaption = design.captionText.isNotBlank() || isScanBadge
+    val captionHeight = when {
+      isScanBadge -> (sizePx * 0.17f).toInt()
+      hasCaption -> 120
+      else -> 0
+    }
     val viewHeight = sizePx + captionHeight
-    val framePad = if (design.frameStyle != QrFrameStyle.NONE) (sizePx * 0.03f) else 0f
-    val drawableSize = sizePx - framePad * 4f
+    val strokeW = if (design.frameStyle != QrFrameStyle.NONE) {
+      (sizePx * (design.frameThicknessDp / 260f)).coerceAtLeast(3f)
+    } else 0f
+    val extraFramePad = if (design.frameStyle == QrFrameStyle.DOUBLE) strokeW * 5.2f else strokeW * 4f
+    val drawableSize = (sizePx - extraFramePad).coerceAtLeast(sizePx * 0.65f)
     val modSize = drawableSize / totalModules.toFloat()
-    val qrOrigin = framePad * 2f + quiet * modSize
+    val qrOrigin = (sizePx - matrix.size * modSize) / 2f
     val qrCoreSize = matrix.size * modSize
 
     val fgHex = argbToSvgHex(design.foregroundColor.toInt())
@@ -89,9 +97,12 @@ object QrExporter {
     }
     sb.appendLine("  </defs>")
 
+    val usesRoundedBg = design.frameStyle == QrFrameStyle.ROUNDED ||
+      design.frameStyle == QrFrameStyle.DASHED ||
+      design.frameStyle == QrFrameStyle.SCAN_BADGE
     if (!design.transparentBackground) {
-      val rx = if (design.frameStyle == QrFrameStyle.ROUNDED) (sizePx * 0.08f) else 0f
-      sb.appendLine("""  <rect x="0" y="0" width="$sizePx" height="$viewHeight" rx="$rx" fill="$bgHex"/>""")
+      val rx = if (usesRoundedBg) (sizePx * 0.08f) else 0f
+      sb.appendLine("""  <rect x="0" y="0" width="$sizePx" height="$viewHeight" rx="${fmt(rx)}" fill="$bgHex"/>""")
     }
 
     sb.appendLine("""  <g fill="$fgFill">""")
@@ -148,15 +159,81 @@ object QrExporter {
       }
     }
 
-    if (design.frameStyle != QrFrameStyle.NONE) {
-      val strokeW = (sizePx * (design.frameThicknessDp / 260f)).coerceAtLeast(3f)
-      val rx = if (design.frameStyle == QrFrameStyle.ROUNDED) (sizePx * 0.08f) else 4f
-      sb.appendLine(
-        """  <rect x="${fmt(strokeW / 2f)}" y="${fmt(strokeW / 2f)}" width="${fmt(sizePx - strokeW)}" height="${fmt(viewHeight - strokeW)}" rx="${fmt(rx)}" fill="none" stroke="$frameHex" stroke-width="${fmt(strokeW)}"/>"""
-      )
+    when (design.frameStyle) {
+      QrFrameStyle.NONE -> Unit
+      QrFrameStyle.ROUNDED -> {
+        val rx = sizePx * 0.08f
+        sb.appendLine(
+          """  <rect x="${fmt(strokeW / 2f)}" y="${fmt(strokeW / 2f)}" width="${fmt(sizePx - strokeW)}" height="${fmt(viewHeight - strokeW)}" rx="${fmt(rx)}" fill="none" stroke="$frameHex" stroke-width="${fmt(strokeW)}"/>"""
+        )
+      }
+      QrFrameStyle.BORDER -> {
+        sb.appendLine(
+          """  <rect x="${fmt(strokeW / 2f)}" y="${fmt(strokeW / 2f)}" width="${fmt(sizePx - strokeW)}" height="${fmt(viewHeight - strokeW)}" rx="4.00" fill="none" stroke="$frameHex" stroke-width="${fmt(strokeW)}"/>"""
+        )
+      }
+      QrFrameStyle.DASHED -> {
+        val rx = sizePx * 0.07f
+        val dash = (sizePx * 0.04f).coerceAtLeast(10f)
+        val gap = (sizePx * 0.024f).coerceAtLeast(6f)
+        sb.appendLine(
+          """  <rect x="${fmt(strokeW / 2f)}" y="${fmt(strokeW / 2f)}" width="${fmt(sizePx - strokeW)}" height="${fmt(viewHeight - strokeW)}" rx="${fmt(rx)}" fill="none" stroke="$frameHex" stroke-width="${fmt(strokeW)}" stroke-linecap="round" stroke-dasharray="${fmt(dash)},${fmt(gap)}"/>"""
+        )
+      }
+      QrFrameStyle.DOUBLE -> {
+        val outerStroke = (strokeW * 0.72f).coerceAtLeast(2.5f)
+        val innerStroke = (strokeW * 0.48f).coerceAtLeast(1.8f)
+        val gap = (strokeW * 1.45f).coerceAtLeast(5f)
+        val innerOffset = outerStroke + gap
+        sb.appendLine(
+          """  <rect x="${fmt(outerStroke / 2f)}" y="${fmt(outerStroke / 2f)}" width="${fmt(sizePx - outerStroke)}" height="${fmt(viewHeight - outerStroke)}" rx="${fmt(sizePx * 0.045f)}" fill="none" stroke="$frameHex" stroke-width="${fmt(outerStroke)}"/>"""
+        )
+        sb.appendLine(
+          """  <rect x="${fmt(innerOffset)}" y="${fmt(innerOffset)}" width="${fmt(sizePx - innerOffset * 2f)}" height="${fmt(viewHeight - innerOffset * 2f)}" rx="${fmt(sizePx * 0.025f)}" fill="none" stroke="$frameHex" stroke-width="${fmt(innerStroke)}"/>"""
+        )
+      }
+      QrFrameStyle.CORNERS -> {
+        val arm = sizePx * 0.16f
+        val pad = strokeW * 0.9f
+        val r = sizePx - pad
+        val b = viewHeight - pad
+        val cornerStroke = (strokeW * 1.15f).coerceAtLeast(4f)
+        val pathData = buildString {
+          append("M ${fmt(pad)} ${fmt(pad + arm)} L ${fmt(pad)} ${fmt(pad)} L ${fmt(pad + arm)} ${fmt(pad)} ")
+          append("M ${fmt(r - arm)} ${fmt(pad)} L ${fmt(r)} ${fmt(pad)} L ${fmt(r)} ${fmt(pad + arm)} ")
+          append("M ${fmt(pad)} ${fmt(b - arm)} L ${fmt(pad)} ${fmt(b)} L ${fmt(pad + arm)} ${fmt(b)} ")
+          append("M ${fmt(r - arm)} ${fmt(b)} L ${fmt(r)} ${fmt(b)} L ${fmt(r)} ${fmt(b - arm)}")
+        }
+        sb.appendLine(
+          """  <path d="$pathData" fill="none" stroke="$frameHex" stroke-width="${fmt(cornerStroke)}" stroke-linecap="round" stroke-linejoin="round"/>"""
+        )
+      }
+      QrFrameStyle.SCAN_BADGE -> {
+        val rx = sizePx * 0.08f
+        sb.appendLine(
+          """  <rect x="${fmt(strokeW / 2f)}" y="${fmt(strokeW / 2f)}" width="${fmt(sizePx - strokeW)}" height="${fmt(viewHeight - strokeW)}" rx="${fmt(rx)}" fill="none" stroke="$frameHex" stroke-width="${fmt(strokeW)}"/>"""
+        )
+        val badgeMargin = (strokeW * 1.4f).coerceAtLeast(14f)
+        val badgeY = sizePx - badgeMargin * 0.25f
+        val badgeH = (viewHeight - badgeMargin) - badgeY
+        val badgeRx = (badgeH * 0.42f).coerceAtLeast(10f)
+        sb.appendLine(
+          """  <rect x="${fmt(badgeMargin)}" y="${fmt(badgeY)}" width="${fmt(sizePx - badgeMargin * 2f)}" height="${fmt(badgeH)}" rx="${fmt(badgeRx)}" fill="$frameHex"/>"""
+        )
+        val badgeText = design.captionText.trim().ifBlank { "SCAN ME" }.take(28)
+          .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val onBadgeHex = if (QrReadabilityChecker.contrastRatio(0xFFFFFFFF.toInt(), design.frameColor.toInt()) >= 4.0) {
+          "#FFFFFF"
+        } else {
+          "#0F172A"
+        }
+        sb.appendLine(
+          """  <text x="${fmt(sizePx / 2f)}" y="${fmt(badgeY + badgeH * 0.66f)}" text-anchor="middle" font-family="Inter, sans-serif" font-weight="700" letter-spacing="2" font-size="${(badgeH * 0.46f).toInt()}" fill="$onBadgeHex">$badgeText</text>"""
+        )
+      }
     }
 
-    if (hasCaption) {
+    if (hasCaption && !isScanBadge) {
       val anchor = when (design.captionAlignment) {
         CaptionAlignment.START -> "start"
         CaptionAlignment.CENTER -> "middle"

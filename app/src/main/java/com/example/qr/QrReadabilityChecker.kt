@@ -117,9 +117,9 @@ object QrReadabilityChecker {
       val s = c / 255.0
       return if (s <= 0.03928) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
     }
-    val r = channel(Color.red(argb))
-    val g = channel(Color.green(argb))
-    val b = channel(Color.blue(argb))
+    val r = channel((argb shr 16) and 0xFF)
+    val g = channel((argb shr 8) and 0xFF)
+    val b = channel(argb and 0xFF)
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
   }
 }

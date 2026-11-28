@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Link
@@ -30,14 +31,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +62,7 @@ import com.example.model.QrPixelStyle
 import com.example.qr.QrBitmapRenderer
 import com.example.qr.QrEngine
 import com.example.qr.QrMatrix
+import com.example.qr.QrReadabilityChecker
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.isReducedMotion
 import kotlinx.coroutines.Dispatchers
@@ -93,8 +100,9 @@ fun QrCodePreviewCard(
   }
 
   val frameShape = when (design.frameStyle) {
-    QrFrameStyle.ROUNDED -> RoundedCornerShape(22.dp)
-    QrFrameStyle.BORDER -> RoundedCornerShape(8.dp)
+    QrFrameStyle.ROUNDED, QrFrameStyle.DASHED, QrFrameStyle.SCAN_BADGE -> RoundedCornerShape(22.dp)
+    QrFrameStyle.DOUBLE -> RoundedCornerShape(14.dp)
+    QrFrameStyle.BORDER, QrFrameStyle.CORNERS -> RoundedCornerShape(8.dp)
     QrFrameStyle.NONE -> RoundedCornerShape(22.dp)
   }
 
@@ -104,22 +112,103 @@ fun QrCodePreviewCard(
     Color(design.backgroundColor)
   }
 
-  val borderMod = if (design.frameStyle != QrFrameStyle.NONE) {
-    Modifier.border(
-      width = design.frameThicknessDp.dp,
-      color = Color(design.frameColor),
-      shape = frameShape,
-    )
+  val frameColor = Color(design.frameColor)
+  val frameThickness = design.frameThicknessDp.coerceIn(1f, 8f).dp
+  val frameOverlayMod = if (design.frameStyle != QrFrameStyle.NONE) {
+    Modifier.drawWithContent {
+      drawContent()
+      val strokePx = frameThickness.toPx().coerceAtLeast(2f)
+      when (design.frameStyle) {
+        QrFrameStyle.NONE -> Unit
+        QrFrameStyle.ROUNDED, QrFrameStyle.SCAN_BADGE -> {
+          val r = 22.dp.toPx()
+          drawRoundRect(
+            color = frameColor,
+            topLeft = Offset(strokePx / 2f, strokePx / 2f),
+            size = Size(size.width - strokePx, size.height - strokePx),
+            cornerRadius = CornerRadius(r, r),
+            style = Stroke(width = strokePx),
+          )
+        }
+        QrFrameStyle.BORDER -> {
+          val r = 8.dp.toPx()
+          drawRoundRect(
+            color = frameColor,
+            topLeft = Offset(strokePx / 2f, strokePx / 2f),
+            size = Size(size.width - strokePx, size.height - strokePx),
+            cornerRadius = CornerRadius(r, r),
+            style = Stroke(width = strokePx),
+          )
+        }
+        QrFrameStyle.DASHED -> {
+          val r = 20.dp.toPx()
+          drawRoundRect(
+            color = frameColor,
+            topLeft = Offset(strokePx / 2f, strokePx / 2f),
+            size = Size(size.width - strokePx, size.height - strokePx),
+            cornerRadius = CornerRadius(r, r),
+            style = Stroke(
+              width = strokePx,
+              cap = StrokeCap.Round,
+              pathEffect = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()), 0f),
+            ),
+          )
+        }
+        QrFrameStyle.DOUBLE -> {
+          val outerW = (strokePx * 0.72f).coerceAtLeast(1.8f)
+          val innerW = (strokePx * 0.48f).coerceAtLeast(1.4f)
+          val gap = (strokePx * 1.45f).coerceAtLeast(4.dp.toPx())
+          drawRoundRect(
+            color = frameColor,
+            topLeft = Offset(outerW / 2f, outerW / 2f),
+            size = Size(size.width - outerW, size.height - outerW),
+            cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+            style = Stroke(width = outerW),
+          )
+          val inset = outerW + gap
+          drawRoundRect(
+            color = frameColor,
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - inset * 2f, size.height - inset * 2f),
+            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+            style = Stroke(width = innerW),
+          )
+        }
+        QrFrameStyle.CORNERS -> {
+          val arm = size.minDimension * 0.17f
+          val pad = (strokePx * 0.85f).coerceAtLeast(3.dp.toPx())
+          val right = size.width - pad
+          val bottom = size.height - pad
+          val path = Path().apply {
+            moveTo(pad, pad + arm); lineTo(pad, pad); lineTo(pad + arm, pad)
+            moveTo(right - arm, pad); lineTo(right, pad); lineTo(right, pad + arm)
+            moveTo(pad, bottom - arm); lineTo(pad, bottom); lineTo(pad + arm, bottom)
+            moveTo(right - arm, bottom); lineTo(right, bottom); lineTo(right, bottom - arm)
+          }
+          drawPath(
+            path = path,
+            color = frameColor,
+            style = Stroke(
+              width = (strokePx * 1.15f).coerceAtLeast(2.5f),
+              cap = StrokeCap.Round,
+              join = StrokeJoin.Round,
+            ),
+          )
+        }
+      }
+    }
   } else {
     Modifier
   }
 
+  val innerPad = if (design.frameStyle == QrFrameStyle.DOUBLE) 18.dp else 14.dp
+
   Column(
     modifier = modifier
       .clip(frameShape)
-      .then(borderMod)
       .background(containerBg)
-      .padding(14.dp),
+      .then(frameOverlayMod)
+      .padding(innerPad),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Box(
@@ -151,7 +240,33 @@ fun QrCodePreviewCard(
       }
     }
 
-    if (design.captionText.isNotBlank()) {
+    if (design.frameStyle == QrFrameStyle.SCAN_BADGE) {
+      Spacer(Modifier.height(10.dp))
+      val badgeLabel = design.captionText.trim().ifBlank { "SCAN ME" }.take(28)
+      val onBadgeColor = if (QrReadabilityChecker.contrastRatio(0xFFFFFFFF.toInt(), design.frameColor.toInt()) >= 4.0) {
+        Color.White
+      } else {
+        Color(0xFF0F172A)
+      }
+      Box(
+        modifier = Modifier
+          .width(maxQrWidth)
+          .clip(RoundedCornerShape(12.dp))
+          .background(frameColor)
+          .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = badgeLabel,
+          color = onBadgeColor,
+          fontSize = 13.5.sp,
+          fontWeight = FontWeight.ExtraBold,
+          letterSpacing = 1.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    } else if (design.captionText.isNotBlank()) {
       Spacer(Modifier.height(10.dp))
       val align = when (design.captionAlignment) {
         CaptionAlignment.START -> TextAlign.Start
@@ -166,7 +281,7 @@ fun QrCodePreviewCard(
         textAlign = align,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        modifier = Modifier.width(maxQrWidth).padding(horizontal = 4.dp),
       )
     }
   }

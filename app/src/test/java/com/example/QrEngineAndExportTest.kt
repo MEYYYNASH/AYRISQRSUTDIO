@@ -3,6 +3,7 @@ package com.example
 import com.example.model.BuiltInTemplates
 import com.example.model.QrDesignConfig
 import com.example.model.QrFormState
+import com.example.model.QrFrameStyle
 import com.example.model.QrLogoPreset
 import com.example.model.QrPayloadEncoder
 import com.example.model.QrPayloadParser
@@ -182,12 +183,12 @@ class QrEngineAndExportTest {
 
   @Test
   fun `update service compares versions picks apk asset and parses github json`() {
-    assertEquals("1.1.2", UpdateConfig.CURRENT_VERSION)
-    assertEquals(6, UpdateConfig.CURRENT_VERSION_CODE)
+    assertEquals("1.1.3", UpdateConfig.CURRENT_VERSION)
+    assertEquals(7, UpdateConfig.CURRENT_VERSION_CODE)
     assertEquals("MEYYYNASH/AYRISQRSUTDIO", UpdateConfig.DEFAULT_REPO)
-    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.2") > 0)
-    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.2", "1.1.2"))
-    assertTrue(GitHubUpdateService.compareVersions("1.1.1", "1.1.2") < 0)
+    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.3") > 0)
+    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.3", "1.1.3"))
+    assertTrue(GitHubUpdateService.compareVersions("1.1.2", "1.1.3") < 0)
 
     val (apkUrl, apkSize) = GitHubUpdateService.pickBestDownloadUrlAndSize(
       assets = listOf(
@@ -445,11 +446,11 @@ class QrEngineAndExportTest {
     val mixedAssets = listOf(
       ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
       ReleaseAsset("app-debug.apk", "https://dl/app-debug.apk", 42_000_000L),
-      ReleaseAsset("QRStudio-v1.1.2.apk", "https://dl/QRStudio-v1.1.2.apk", 44_000_000L),
-      ReleaseAsset("QRStudio-v1.1.2.apk.sha256", "https://dl/QRStudio-v1.1.2.apk.sha256", 86L),
+      ReleaseAsset("QRStudio-v1.1.3.apk", "https://dl/QRStudio-v1.1.3.apk", 44_000_000L),
+      ReleaseAsset("QRStudio-v1.1.3.apk.sha256", "https://dl/QRStudio-v1.1.3.apk.sha256", 86L),
     )
-    val picked = GitHubUpdateService.pickBestAsset(mixedAssets, preferDebug = true, preferredTag = "v1.1.2")
-    assertEquals("QRStudio-v1.1.2.apk", picked?.name)
+    val picked = GitHubUpdateService.pickBestAsset(mixedAssets, preferDebug = true, preferredTag = "v1.1.3")
+    assertEquals("QRStudio-v1.1.3.apk", picked?.name)
 
     val legacyAssets = listOf(
       ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
@@ -458,13 +459,44 @@ class QrEngineAndExportTest {
     assertEquals("app-debug.apk", GitHubUpdateService.pickBestAsset(legacyAssets, preferDebug = true)?.name)
     assertEquals("app-release.apk", GitHubUpdateService.pickBestAsset(legacyAssets, preferDebug = false)?.name)
 
-    assertEquals("QRStudio-v1.1.2.apk", ApkUpdateDownloader.buildApkFileName("1.1.2"))
-    assertEquals("QRStudio-v1.1.2.apk", ApkUpdateDownloader.buildApkFileName("v1.1.2"))
+    assertEquals("QRStudio-v1.1.3.apk", ApkUpdateDownloader.buildApkFileName("1.1.3"))
+    assertEquals("QRStudio-v1.1.3.apk", ApkUpdateDownloader.buildApkFileName("v1.1.3"))
     assertEquals(
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       ApkUpdateDownloader.parseExpectedSha256(
-        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF  QRStudio-v1.1.2.apk\n",
+        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF  QRStudio-v1.1.3.apk\n",
       ),
     )
+  }
+
+  @Test
+  fun `all frame patterns and foreground background colors serialize and export to svg`() {
+    val matrix = QrEngine.encode("https://qrstudio.app/v113", highErrorCorrection = false)!!
+    assertEquals(7, QrFrameStyle.entries.size)
+    assertTrue(QrDesignConfig.ColorPairPresets.size >= 6)
+    assertTrue(QrDesignConfig.BackgroundSwatchColors.size >= 12)
+
+    QrFrameStyle.entries.forEach { style ->
+      val cfg = QrDesignConfig(
+        foregroundColor = 0xFF1E3A8A,
+        backgroundColor = 0xFFECFDF5,
+        frameStyle = style,
+        frameColor = 0xFF2563EB,
+        frameThicknessDp = 4f,
+        captionText = if (style == QrFrameStyle.SCAN_BADGE) "SCAN NOW" else "",
+      )
+      assertEquals(cfg, QrDesignConfig.fromJson(cfg.toJson()))
+      val svg = QrExporter.buildSvgString(matrix, cfg, 1024)
+      assertTrue("SVG missing root for $style", svg.contains("<svg"))
+      assertTrue("SVG missing fg hex for $style", svg.contains("#1E3A8A"))
+      assertTrue("SVG missing bg hex for $style", svg.contains("#ECFDF5"))
+      when (style) {
+        QrFrameStyle.DASHED -> assertTrue(svg.contains("stroke-dasharray="))
+        QrFrameStyle.CORNERS -> assertTrue(svg.contains("<path d=\"M "))
+        QrFrameStyle.SCAN_BADGE -> assertTrue(svg.contains("SCAN NOW"))
+        QrFrameStyle.DOUBLE -> assertTrue(svg.split("stroke=\"#2563EB\"").size >= 3)
+        else -> Unit
+      }
+    }
   }
 }

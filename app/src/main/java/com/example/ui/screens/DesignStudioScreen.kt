@@ -84,6 +84,7 @@ import com.example.model.QrPixelStyle
 import com.example.qr.QrEngine
 import com.example.qr.ReadabilityReport
 import com.example.ui.components.QrCodePreviewCard
+import com.example.ui.components.QrFramePatternSelector
 import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.ReadabilityStatusBanner
@@ -554,24 +555,15 @@ fun DesignStudioScreen(
           }
 
           4 -> {
-            // Frame
-            Text("Frame style", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              QrFrameStyle.entries.forEach { frame ->
-                val active = design.frameStyle == frame
-                Box(
-                  modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (active) palette.island else palette.background)
-                    .clickable { onUpdateDesign { it.copy(frameStyle = frame) } },
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Text(if (isKhmer) frame.labelKm else frame.label, color = if (active) Color.White else palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-              }
-            }
+            // Frame patterns
+            Text("Frame pattern", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            QrFramePatternSelector(
+              selectedStyle = design.frameStyle,
+              accentPreviewColor = Color(design.frameColor),
+              isKhmer = isKhmer,
+              onSelect = { frame -> onUpdateDesign { it.copy(frameStyle = frame) } },
+              testTagPrefix = "design_frame",
+            )
             if (design.frameStyle != QrFrameStyle.NONE) {
               Text("Frame thickness: ${design.frameThicknessDp.toInt()}dp", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
               Slider(
@@ -586,6 +578,15 @@ fun DesignStudioScreen(
                 onSelect = { c -> onUpdateDesign { it.copy(frameColor = c) } },
                 onOpenCustom = { showCustomColorDialogFor = "FRAME" },
               )
+              if (design.frameStyle == QrFrameStyle.SCAN_BADGE) {
+                QrLabeledInput(
+                  label = "Badge label",
+                  required = false,
+                  value = design.captionText,
+                  onValueChange = { txt -> onUpdateDesign { it.copy(captionText = txt.take(28)) } },
+                  placeholder = "SCAN ME",
+                )
+              }
             }
           }
 

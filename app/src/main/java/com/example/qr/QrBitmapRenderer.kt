@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -32,8 +33,13 @@ object QrBitmapRenderer {
     context: Context? = null,
   ): Bitmap {
     val safeWidth = widthPx.coerceIn(128, 4096)
-    val hasCaption = design.captionText.isNotBlank()
-    val captionHeightPx = if (hasCaption) (safeWidth * 0.14f).toInt().coerceAtLeast(24) else 0
+    val isScanBadge = design.frameStyle == QrFrameStyle.SCAN_BADGE
+    val hasCaption = design.captionText.isNotBlank() || isScanBadge
+    val captionHeightPx = when {
+      isScanBadge -> (safeWidth * 0.17f).toInt().coerceAtLeast(32)
+      hasCaption -> (safeWidth * 0.14f).toInt().coerceAtLeast(24)
+      else -> 0
+    }
     val totalHeight = safeWidth + captionHeightPx
 
     val bitmap = createBitmap(safeWidth, totalHeight, Bitmap.Config.ARGB_8888)
@@ -45,9 +51,12 @@ object QrBitmapRenderer {
 
     val bgRect = RectF(0f, 0f, safeWidth.toFloat(), totalHeight.toFloat())
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val usesRoundedBg = design.frameStyle == QrFrameStyle.ROUNDED ||
+      design.frameStyle == QrFrameStyle.DASHED ||
+      design.frameStyle == QrFrameStyle.SCAN_BADGE
     if (!design.transparentBackground) {
       bgPaint.color = design.backgroundColor.toInt()
-      if (design.frameStyle == QrFrameStyle.ROUNDED) {
+      if (usesRoundedBg) {
         canvas.drawRoundRect(bgRect, safeWidth * 0.08f, safeWidth * 0.08f, bgPaint)
       } else {
         canvas.drawRect(bgRect, bgPaint)
@@ -66,11 +75,12 @@ object QrBitmapRenderer {
     }
 
     val quietModules = design.quietZoneModules.coerceAtLeast(4)
-    val qrDrawableSize = safeWidth - frameInset * 4f
+    val extraFrameMargin = if (design.frameStyle == QrFrameStyle.DOUBLE) frameInset * 5.2f else frameInset * 4f
+    val qrDrawableSize = (safeWidth - extraFrameMargin).coerceAtLeast(safeWidth * 0.65f)
     val totalModules = matrix.size + quietModules * 2
     val moduleSize = qrDrawableSize / totalModules.toFloat()
-    val qrStartX = frameInset * 2f + quietModules * moduleSize
-    val qrStartY = frameInset * 2f + quietModules * moduleSize
+    val qrStartX = (safeWidth - matrix.size * moduleSize) / 2f
+    val qrStartY = (safeWidth - matrix.size * moduleSize) / 2f
     val qrCoreSize = matrix.size * moduleSize
 
     val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -132,25 +142,18 @@ object QrBitmapRenderer {
       drawCenterLogo(canvas, matrix.size, qrStartX, qrStartY, moduleSize, design, context)
     }
 
-    // Draw frame
-    if (design.frameStyle != QrFrameStyle.NONE) {
-      val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = design.frameColor.toInt()
-        strokeWidth = frameInset
-      }
-      val insetRect = RectF(
-        frameInset / 2f,
-        frameInset / 2f,
-        safeWidth - frameInset / 2f,
-        totalHeight - frameInset / 2f
-      )
-      val radius = if (design.frameStyle == QrFrameStyle.ROUNDED) safeWidth * 0.08f else 4f
-      canvas.drawRoundRect(insetRect, radius, radius, borderPaint)
-    }
+    // Draw frame pattern
+    drawFramePattern(
+      canvas = canvas,
+      design = design,
+      safeWidth = safeWidth.toFloat(),
+      totalHeight = totalHeight.toFloat(),
+      captionHeightPx = captionHeightPx.toFloat(),
+      frameInset = frameInset,
+    )
 
-    // Draw caption
-    if (hasCaption) {
+    // Draw caption (SCAN_BADGE draws its own high-contrast pill caption inside drawFramePattern)
+    if (hasCaption && !isScanBadge) {
       val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = design.captionColor.toInt()
         textSize = (safeWidth * (design.captionSizeSp / 260f)).coerceAtLeast(14f)
@@ -171,6 +174,114 @@ object QrBitmapRenderer {
     }
 
     return bitmap
+  }
+
+  private fun drawFramePattern(
+    canvas: Canvas,
+    design: QrDesignConfig,
+    safeWidth: Float,
+    totalHeight: Float,
+    captionHeightPx: Float,
+    frameInset: Float,
+  ) {
+    if (design.frameStyle == QrFrameStyle.NONE) return
+    val insetRect = RectF(
+      frameInset / 2f,
+      frameInset / 2f,
+      safeWidth - frameInset / 2f,
+      totalHeight - frameInset / 2f,
+    )
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      color = design.frameColor.toInt()
+      strokeWidth = frameInset
+      strokeCap = Paint.Cap.ROUND
+      strokeJoin = Paint.Join.ROUND
+    }
+
+    when (design.frameStyle) {
+      QrFrameStyle.NONE -> Unit
+      QrFrameStyle.ROUNDED -> {
+        val radius = safeWidth * 0.08f
+        canvas.drawRoundRect(insetRect, radius, radius, borderPaint)
+      }
+      QrFrameStyle.BORDER -> {
+        canvas.drawRoundRect(insetRect, 4f, 4f, borderPaint)
+      }
+      QrFrameStyle.DASHED -> {
+        val dash = (safeWidth * 0.04f).coerceAtLeast(10f)
+        val gap = (safeWidth * 0.024f).coerceAtLeast(6f)
+        borderPaint.pathEffect = DashPathEffect(floatArrayOf(dash, gap), 0f)
+        canvas.drawRoundRect(insetRect, safeWidth * 0.07f, safeWidth * 0.07f, borderPaint)
+      }
+      QrFrameStyle.DOUBLE -> {
+        val outerStroke = (frameInset * 0.72f).coerceAtLeast(2.5f)
+        val innerStroke = (frameInset * 0.48f).coerceAtLeast(1.8f)
+        val gap = (frameInset * 1.45f).coerceAtLeast(5f)
+        borderPaint.strokeWidth = outerStroke
+        val outerRect = RectF(outerStroke / 2f, outerStroke / 2f, safeWidth - outerStroke / 2f, totalHeight - outerStroke / 2f)
+        canvas.drawRoundRect(outerRect, safeWidth * 0.045f, safeWidth * 0.045f, borderPaint)
+        borderPaint.strokeWidth = innerStroke
+        val innerRect = RectF(
+          outerStroke + gap,
+          outerStroke + gap,
+          safeWidth - outerStroke - gap,
+          totalHeight - outerStroke - gap,
+        )
+        canvas.drawRoundRect(innerRect, safeWidth * 0.025f, safeWidth * 0.025f, borderPaint)
+      }
+      QrFrameStyle.CORNERS -> {
+        val arm = safeWidth * 0.16f
+        val pad = frameInset * 0.9f
+        val left = pad
+        val top = pad
+        val right = safeWidth - pad
+        val bottom = totalHeight - pad
+        borderPaint.strokeWidth = (frameInset * 1.15f).coerceAtLeast(4f)
+        val path = Path().apply {
+          // Top-left
+          moveTo(left, top + arm); lineTo(left, top); lineTo(left + arm, top)
+          // Top-right
+          moveTo(right - arm, top); lineTo(right, top); lineTo(right, top + arm)
+          // Bottom-left
+          moveTo(left, bottom - arm); lineTo(left, bottom); lineTo(left + arm, bottom)
+          // Bottom-right
+          moveTo(right - arm, bottom); lineTo(right, bottom); lineTo(right, bottom - arm)
+        }
+        canvas.drawPath(path, borderPaint)
+      }
+      QrFrameStyle.SCAN_BADGE -> {
+        val radius = safeWidth * 0.08f
+        canvas.drawRoundRect(insetRect, radius, radius, borderPaint)
+        val badgeMargin = (frameInset * 1.4f).coerceAtLeast(8f)
+        val badgeTop = safeWidth - badgeMargin * 0.25f
+        val badgeBottom = totalHeight - badgeMargin
+        val badgeRect = RectF(badgeMargin, badgeTop, safeWidth - badgeMargin, badgeBottom)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.FILL
+          color = design.frameColor.toInt()
+        }
+        val badgeRadius = (badgeRect.height() * 0.42f).coerceAtLeast(10f)
+        canvas.drawRoundRect(badgeRect, badgeRadius, badgeRadius, fillPaint)
+
+        val badgeText = design.captionText.trim().ifBlank { "SCAN ME" }.take(28)
+        val onBadgeColor = if (QrReadabilityChecker.contrastRatio(0xFFFFFFFF.toInt(), design.frameColor.toInt()) >= 4.0) {
+          0xFFFFFFFF.toInt()
+        } else {
+          0xFF0F172A.toInt()
+        }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = onBadgeColor
+          textSize = (badgeRect.height() * 0.46f).coerceIn(14f, safeWidth * 0.06f)
+          typeface = Typeface.DEFAULT_BOLD
+          textAlign = Paint.Align.CENTER
+          letterSpacing = 0.08f
+        }
+        val fm = textPaint.fontMetrics
+        val baseline = badgeRect.centerY() - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(badgeText, badgeRect.centerX(), baseline, textPaint)
+      }
+    }
   }
 
   private fun createShader(
