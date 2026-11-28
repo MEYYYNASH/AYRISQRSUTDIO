@@ -53,10 +53,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import com.example.data.UserPreferences
 import com.example.qr.ExportFormat
+import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.components.qrSharedBounds
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.ThemeAppearanceMode
@@ -85,7 +89,7 @@ fun SettingsScreen(
   onClearCreated: () -> Unit,
   onClearAllData: () -> Unit,
   onOpenUpdateSheet: () -> Unit,
-  onSetGithubRepo: (String) -> Unit,
+  onSetGithubSource: (repo: String, token: String) -> Unit,
   onReplayOnboarding: () -> Unit = {},
   onBack: () -> Unit,
 ) {
@@ -99,6 +103,8 @@ fun SettingsScreen(
   var showClearAllConfirm by remember { mutableStateOf(false) }
   var showRepoDialog by remember { mutableStateOf(false) }
   var repoInput by remember(preferences.githubRepo) { mutableStateOf(preferences.githubRepo) }
+  var tokenInput by remember(preferences.githubToken) { mutableStateOf(preferences.githubToken) }
+  var showToken by remember { mutableStateOf(false) }
 
   Column(
     modifier = Modifier
@@ -108,7 +114,10 @@ fun SettingsScreen(
       .navigationBarsPadding(),
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 10.dp)
+        .qrSharedBounds(QrSharedKeys.OVERLAY_SETTINGS),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back")) {
@@ -325,10 +334,12 @@ fun SettingsScreen(
           }
           Spacer(Modifier.height(4.dp))
           Text(
-            text = if (preferences.githubRepo.isBlank()) {
-              "Check releases, changelog notes, and build status."
-            } else {
-              "Source: ${preferences.githubRepo}"
+            text = buildString {
+              val repoLabel = preferences.githubRepo.ifBlank { UpdateConfig.DEFAULT_REPO }
+              append("Source: $repoLabel")
+              if (preferences.githubToken.isNotBlank()) {
+                append(" • Token configured")
+              }
             },
             color = palette.muted,
             fontSize = 12.5.sp,
@@ -354,6 +365,8 @@ fun SettingsScreen(
             TextButton(
               onClick = {
                 repoInput = preferences.githubRepo
+                tokenInput = preferences.githubToken
+                showToken = false
                 showRepoDialog = true
               },
               modifier = Modifier.testTag("settings_configure_source_button"),
@@ -419,11 +432,11 @@ fun SettingsScreen(
     AlertDialog(
       onDismissRequest = { showRepoDialog = false },
       containerColor = palette.card,
-      title = { Text("Update repository", color = palette.text, fontWeight = FontWeight.Bold) },
+      title = { Text("Update source", color = palette.text, fontWeight = FontWeight.Bold) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
-            text = "Enter a public GitHub repository (owner/name) or leave blank for ${UpdateConfig.DEFAULT_REPO}.",
+            text = "Enter a GitHub repository (owner/name) or leave blank for ${UpdateConfig.DEFAULT_REPO}. Add a Personal Access Token if the repository is private.",
             color = palette.muted,
             fontSize = 13.sp,
           )
@@ -431,7 +444,8 @@ fun SettingsScreen(
             value = repoInput,
             onValueChange = { repoInput = it },
             singleLine = true,
-            placeholder = { Text("owner/repo", fontSize = 13.sp, color = palette.muted) },
+            label = { Text("Repository", fontSize = 12.sp) },
+            placeholder = { Text(UpdateConfig.DEFAULT_REPO, fontSize = 13.sp, color = palette.muted) },
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = palette.accent,
               unfocusedBorderColor = palette.line,
@@ -441,12 +455,33 @@ fun SettingsScreen(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().testTag("settings_github_repo_input"),
           )
+          OutlinedTextField(
+            value = tokenInput,
+            onValueChange = { tokenInput = it },
+            singleLine = true,
+            label = { Text("GitHub token (private repos)", fontSize = 12.sp) },
+            placeholder = { Text("ghp_... or github_pat_...", fontSize = 13.sp, color = palette.muted) },
+            visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+              TextButton(onClick = { showToken = !showToken }) {
+                Text(if (showToken) strings.hide else strings.show, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = palette.accent,
+              unfocusedBorderColor = palette.line,
+              focusedTextColor = palette.text,
+              unfocusedTextColor = palette.text,
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().testTag("settings_github_token_input"),
+          )
         }
       },
       confirmButton = {
         TextButton(
           onClick = {
-            onSetGithubRepo(repoInput)
+            onSetGithubSource(repoInput, tokenInput)
             showRepoDialog = false
           },
           modifier = Modifier.testTag("settings_save_repo_button"),

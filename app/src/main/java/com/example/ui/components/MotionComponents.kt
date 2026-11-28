@@ -1,12 +1,19 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -14,8 +21,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -28,6 +37,29 @@ import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.isReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * Shared element keys used across QRStudio's SharedTransitionLayout navigation graph.
+ */
+object QrSharedKeys {
+  const val BRAND_BADGE = "qr_shared_brand_badge"
+  const val BRAND_TITLE = "qr_shared_brand_title"
+  const val SEARCH_BAR = "qr_shared_search_bar"
+  const val QR_PREVIEW_SURFACE = "qr_shared_preview_surface"
+  const val DESIGN_STUDIO_CTA = "qr_shared_design_studio_cta"
+  const val OVERLAY_SETTINGS = "qr_shared_overlay_settings"
+  const val OVERLAY_TEMPLATES = "qr_shared_overlay_templates"
+  const val OVERLAY_COLLECTIONS = "qr_shared_overlay_collections"
+  const val OVERLAY_BATCH = "qr_shared_overlay_batch"
+
+  fun collectionCard(id: Long): String = "qr_shared_collection_card_$id"
+  fun collectionTitle(id: Long): String = "qr_shared_collection_title_$id"
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
+
+val LocalAnimatedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
 /**
  * Shared Material 3 motion specs for cohesive, 60fps animations across QRStudio.
@@ -53,10 +85,86 @@ object QrMotion {
     stiffness = 380f,
   )
 
+  @OptIn(ExperimentalSharedTransitionApi::class)
+  val SharedBoundsTransform = BoundsTransform { _, _ ->
+    spring(
+      dampingRatio = 0.84f,
+      stiffness = 380f,
+    )
+  }
+
   const val TAB_TRANSITION_MS = 300
   const val OVERLAY_ENTER_MS = 320
   const val OVERLAY_EXIT_MS = 240
+  const val CROSSFADE_MS = 240
   const val CHIP_COLOR_MS = 220
+
+  fun crossfadeSpec(
+    reducedMotion: Boolean,
+    durationMs: Int = CROSSFADE_MS,
+  ): ContentTransform {
+    val enterDur = if (reducedMotion) 0 else durationMs
+    val exitDur = if (reducedMotion) 0 else (durationMs * 0.65f).toInt()
+    return (fadeIn(tween(enterDur, easing = EaseOutEasing)) +
+      scaleIn(tween(enterDur, easing = EaseOutEasing), initialScale = 0.985f)) togetherWith
+      (fadeOut(tween(exitDur, easing = EaseOutEasing)) +
+        scaleOut(tween(exitDur, easing = EaseOutEasing), targetScale = 0.99f))
+  }
+}
+
+/**
+ * Applies a Compose shared element transition when both SharedTransitionScope and
+ * AnimatedVisibilityScope are available and reduced motion is off. Gracefully no-ops otherwise.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+fun Modifier.qrSharedElement(
+  key: String,
+  zIndexInOverlay: Float = 0f,
+): Modifier = composed {
+  val sharedScope = LocalSharedTransitionScope.current
+  val animScope = LocalAnimatedVisibilityScope.current
+  val reducedMotion = isReducedMotion
+  if (sharedScope != null && animScope != null && !reducedMotion) {
+    with(sharedScope) {
+      sharedElement(
+        state = rememberSharedContentState(key = key),
+        animatedVisibilityScope = animScope,
+        boundsTransform = QrMotion.SharedBoundsTransform,
+        zIndexInOverlay = zIndexInOverlay,
+      )
+    }
+  } else {
+    this
+  }
+}
+
+/**
+ * Applies a Compose shared bounds container transform when both SharedTransitionScope and
+ * AnimatedVisibilityScope are available and reduced motion is off. Gracefully no-ops otherwise.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+fun Modifier.qrSharedBounds(
+  key: String,
+  zIndexInOverlay: Float = 0f,
+): Modifier = composed {
+  val sharedScope = LocalSharedTransitionScope.current
+  val animScope = LocalAnimatedVisibilityScope.current
+  val reducedMotion = isReducedMotion
+  if (sharedScope != null && animScope != null && !reducedMotion) {
+    with(sharedScope) {
+      sharedBounds(
+        sharedContentState = rememberSharedContentState(key = key),
+        animatedVisibilityScope = animScope,
+        enter = fadeIn(tween(240, easing = EaseOutEasing)),
+        exit = fadeOut(tween(180, easing = EaseOutEasing)),
+        boundsTransform = QrMotion.SharedBoundsTransform,
+        resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(),
+        zIndexInOverlay = zIndexInOverlay,
+      )
+    }
+  } else {
+    this
+  }
 }
 
 /**

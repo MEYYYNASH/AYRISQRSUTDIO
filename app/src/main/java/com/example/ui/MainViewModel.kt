@@ -236,7 +236,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       val initialPrefs = repository.preferencesRepository.preferences.first()
       val repoToUse = initialPrefs.githubRepo.ifBlank { UpdateConfig.DEFAULT_REPO }
-      refreshUpdates(repoOverride = repoToUse)
+      refreshUpdates(repoOverride = repoToUse, tokenOverride = initialPrefs.githubToken)
     }
   }
 
@@ -929,9 +929,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun refreshUpdates(repoOverride: String? = null) {
-    if (updateJob?.isActive == true) return
+  fun refreshUpdates(
+    repoOverride: String? = null,
+    tokenOverride: String? = null,
+    force: Boolean = false,
+  ) {
+    if (updateJob?.isActive == true && !force) return
+    if (force) updateJob?.cancel()
     val repo = repoOverride ?: preferences.value.githubRepo
+    val token = tokenOverride ?: preferences.value.githubToken
+    val displayRepo = if (repo.isBlank()) {
+      UpdateConfig.DEFAULT_REPO
+    } else {
+      com.example.update.GitHubUpdateRepository.normalizeRepoSlug(repo)
+    }
     updateJob = viewModelScope.launch {
       _updateSheetState.update { cur ->
         cur.copy(
@@ -939,7 +950,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           data = cur.data.copy(
             heroState = UpdateHeroState.CHECKING,
             installedVersion = "v${UpdateConfig.CURRENT_VERSION}",
-            statusMessage = "Contacting GitHub\u2026",
+            repoSlug = displayRepo,
+            isAuthenticated = token.isNotBlank(),
+            statusMessage = "Checking $displayRepo\u2026",
           ),
         )
       }
@@ -947,6 +960,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       val result = GitHubUpdateService.fetchUpdateData(
         installedVersion = UpdateConfig.CURRENT_VERSION,
         repo = repo,
+        githubToken = token,
         nowEpochMs = now,
       )
       _updateSheetState.update { cur ->
@@ -962,14 +976,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setGithubRepo(repo: String) {
-    val clean = repo.trim().removePrefix("https://github.com/").trim('/')
+    setGithubSource(repo = repo, token = preferences.value.githubToken)
+  }
+
+  fun setGithubSource(repo: String, token: String) {
+    val trimmedRepo = repo.trim()
+    val cleanRepo = if (trimmedRepo.isBlank()) {
+      ""
+    } else {
+      com.example.update.GitHubUpdateRepository.normalizeRepoSlug(trimmedRepo)
+    }
+    val cleanToken = token.trim()
     viewModelScope.launch {
-      repository.preferencesRepository.setGithubRepo(clean)
+      repository.preferencesRepository.setGithubSource(cleanRepo, cleanToken)
       _updateSheetState.update { it.copy(lastCheckEpochMs = 0L, expandedReleaseId = null) }
-      if (_updateSheetState.value.isVisible || clean.isNotBlank()) {
-        refreshUpdates(repoOverride = clean)
+      refreshUpdates(repoOverride = cleanRepo, tokenOverride = cleanToken, force = true)
+      val toastMsg = when {
+        cleanRepo.isBlank() && cleanToken.isBlank() -> "Update source reset to default"
+        cleanToken.isNotBlank() -> "Update source & token saved"
+        else -> "Repository saved: $cleanRepo"
       }
-      showToast(if (clean.isBlank()) "Repository reset to default" else "Repository saved: $clean")
+      showToast(toastMsg)
     }
   }
 }

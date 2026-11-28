@@ -86,8 +86,11 @@ import com.example.model.QrLogoPreset
 import com.example.model.QrPixelStyle
 import com.example.qr.QrEngine
 import com.example.ui.components.QrMatrixCanvas
+import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.components.qrSharedBounds
+import com.example.ui.components.qrSharedElement
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
 import com.example.ui.theme.isReducedMotion
@@ -178,6 +181,7 @@ fun OnboardingScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Box(
             modifier = Modifier
+              .qrSharedElement(QrSharedKeys.BRAND_BADGE, zIndexInOverlay = 1f)
               .size(34.dp)
               .clip(RoundedCornerShape(11.dp))
               .background(palette.accent),
@@ -197,6 +201,7 @@ fun OnboardingScreen(
             fontSize = 18.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.4).sp,
+            modifier = Modifier.qrSharedBounds(QrSharedKeys.BRAND_TITLE, zIndexInOverlay = 1f),
           )
         }
 

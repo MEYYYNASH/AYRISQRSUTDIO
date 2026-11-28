@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -22,7 +24,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,9 +63,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,8 +76,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -92,6 +105,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -104,6 +119,7 @@ import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrPalette
 import com.example.update.BuildHealthSummary
 import com.example.update.RunConclusionKind
+import com.example.update.UpdateConfig
 import com.example.update.UpdateHeroState
 import com.example.update.UpdateReleaseItem
 import com.example.update.UpdateSheetUiState
@@ -115,9 +131,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun UpdateBottomSheet(
   state: UpdateSheetUiState,
+  currentRepo: String = "",
+  currentToken: String = "",
   onSelectTab: (UpdateTab) -> Unit,
   onToggleExpandRelease: (String) -> Unit,
   onRefresh: () -> Unit,
+  onSaveSource: (repo: String, token: String) -> Unit = { _, _ -> },
   onShowToast: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
@@ -130,6 +149,7 @@ fun UpdateBottomSheet(
 
   val sheetSurfaceColor = if (palette.isDark) Color(0xFF101624) else palette.background
   val cardSurfaceColor = if (palette.isDark) Color(0xFF182032) else palette.card
+  var showSourceDialog by remember { mutableStateOf(false) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -147,7 +167,7 @@ fun UpdateBottomSheet(
         .navigationBarsPadding(),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      // Sticky top header: grab handle + "Updates" title + round X button
+      // Sticky top header: grab handle + "Updates" title + source config + round X button
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -168,13 +188,56 @@ fun UpdateBottomSheet(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(
-            text = strings.updatesTitle,
-            color = palette.text,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.weight(1f),
-          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = strings.updatesTitle,
+              color = palette.text,
+              fontSize = 22.sp,
+              fontWeight = FontWeight.ExtraBold,
+            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              if (state.data.isAuthenticated) {
+                Icon(
+                  imageVector = Icons.Rounded.Lock,
+                  contentDescription = "Authenticated repository",
+                  tint = palette.accent,
+                  modifier = Modifier.size(12.dp),
+                )
+              }
+              Text(
+                text = state.data.repoSlug.ifBlank { UpdateConfig.DEFAULT_REPO },
+                color = palette.muted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          IconButton(
+            onClick = { showSourceDialog = true },
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("update_sheet_source"),
+          ) {
+            Box(
+              modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(if (palette.isDark) Color(0xFF1E273A) else palette.line.copy(alpha = 0.7f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = "Configure update source",
+                tint = palette.accent,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
           IconButton(
             onClick = onDismiss,
             modifier = Modifier
@@ -216,11 +279,17 @@ fun UpdateBottomSheet(
           state = state,
           reducedMotion = reducedMotion,
           onDownloadLatest = {
-            state.data.latestDownloadUrl?.let { url ->
-              downloadApkOrOpen(context, url, onShowToast)
-            }
+            val url = state.data.latestDownloadUrl ?: return@UpdateHeroCard
+            downloadApkOrOpen(
+              context = context,
+              url = url,
+              apiAssetUrl = state.data.latestApiAssetUrl,
+              githubToken = currentToken,
+              onShowToast = onShowToast,
+            )
           },
           onCheckForUpdates = onRefresh,
+          onOpenSourceConfig = { showSourceDialog = true },
         )
 
         UpdateSegmentedTabs(
@@ -230,34 +299,163 @@ fun UpdateBottomSheet(
           onSelectTab = onSelectTab,
         )
 
-        if (state.selectedTab == UpdateTab.RELEASES) {
-          ReleasesTabContent(
-            isChecking = state.isChecking,
-            releases = state.data.releases,
-            expandedReleaseId = state.expandedReleaseId,
-            cardColor = cardSurfaceColor,
-            reducedMotion = reducedMotion,
-            onToggleExpand = onToggleExpandRelease,
-            onDownloadUrl = { url ->
-              downloadApkOrOpen(context, url, onShowToast)
-            },
-          )
-        } else {
-          ActionsTabContent(
-            isChecking = state.isChecking,
-            actionsUnavailable = state.data.actionsUnavailable,
-            buildHealth = state.data.buildHealth,
-            runs = state.data.workflowRuns,
-            cardColor = cardSurfaceColor,
-            reducedMotion = reducedMotion,
-            onOpenRun = { url -> openExternalUrl(context, url) },
-          )
+        AnimatedContent(
+          targetState = state.selectedTab,
+          transitionSpec = {
+            val dur = if (reducedMotion) 0 else 250
+            val forward = targetState == UpdateTab.ACTIONS
+            val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) { if (forward) 48 else -48 } +
+              fadeIn(tween(dur, easing = EaseOutEasing))
+            val exit = slideOutHorizontally(tween((dur * 0.65f).toInt(), easing = EaseOutEasing)) { if (forward) -36 else 36 } +
+              fadeOut(tween((dur * 0.65f).toInt()))
+            enter togetherWith exit
+          },
+          label = "updateTabCrossfade",
+        ) { activeTab ->
+          if (activeTab == UpdateTab.RELEASES) {
+            ReleasesTabContent(
+              isChecking = state.isChecking,
+              releases = state.data.releases,
+              expandedReleaseId = state.expandedReleaseId,
+              cardColor = cardSurfaceColor,
+              reducedMotion = reducedMotion,
+              onToggleExpand = onToggleExpandRelease,
+              onDownloadRelease = { rel ->
+                downloadApkOrOpen(
+                  context = context,
+                  url = rel.downloadUrl,
+                  apiAssetUrl = rel.apiAssetUrl,
+                  githubToken = currentToken,
+                  onShowToast = onShowToast,
+                )
+              },
+            )
+          } else {
+            ActionsTabContent(
+              isChecking = state.isChecking,
+              actionsUnavailable = state.data.actionsUnavailable,
+              buildHealth = state.data.buildHealth,
+              runs = state.data.workflowRuns,
+              cardColor = cardSurfaceColor,
+              reducedMotion = reducedMotion,
+              onOpenRun = { url -> openExternalUrl(context, url) },
+            )
+          }
         }
 
         Spacer(Modifier.height(14.dp))
       }
     }
   }
+
+  if (showSourceDialog) {
+    UpdateSourceConfigDialog(
+      initialRepo = currentRepo,
+      initialToken = currentToken,
+      onSave = { repo, token ->
+        onSaveSource(repo, token)
+        showSourceDialog = false
+      },
+      onDismiss = { showSourceDialog = false },
+    )
+  }
+}
+
+@Composable
+private fun UpdateSourceConfigDialog(
+  initialRepo: String,
+  initialToken: String,
+  onSave: (repo: String, token: String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val palette = qrPalette
+  val strings = appStrings
+  var repoText by remember(initialRepo) { mutableStateOf(initialRepo) }
+  var tokenText by remember(initialToken) { mutableStateOf(initialToken) }
+  var showToken by remember { mutableStateOf(false) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = palette.card,
+    title = {
+      Text(
+        text = "GitHub update source",
+        color = palette.text,
+        fontWeight = FontWeight.Bold,
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text = "Default repository is ${UpdateConfig.DEFAULT_REPO}. For private repositories, add a fine-grained GitHub token with Contents (Read-only) access.",
+          color = palette.muted,
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+        )
+        OutlinedTextField(
+          value = repoText,
+          onValueChange = { repoText = it },
+          singleLine = true,
+          label = { Text("Repository (owner/name)", fontSize = 12.sp) },
+          placeholder = { Text(UpdateConfig.DEFAULT_REPO, fontSize = 13.sp, color = palette.muted) },
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = palette.accent,
+            unfocusedBorderColor = palette.line,
+            focusedTextColor = palette.text,
+            unfocusedTextColor = palette.text,
+          ),
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().testTag("update_source_repo_input"),
+        )
+        OutlinedTextField(
+          value = tokenText,
+          onValueChange = { tokenText = it },
+          singleLine = true,
+          label = { Text("GitHub token (optional)", fontSize = 12.sp) },
+          placeholder = { Text("github_pat_... or ghp_...", fontSize = 13.sp, color = palette.muted) },
+          visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+          trailingIcon = {
+            TextButton(onClick = { showToken = !showToken }) {
+              Text(
+                text = if (showToken) strings.hide else strings.show,
+                color = palette.accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          },
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = palette.accent,
+            unfocusedBorderColor = palette.line,
+            focusedTextColor = palette.text,
+            unfocusedTextColor = palette.text,
+          ),
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().testTag("update_source_token_input"),
+        )
+      }
+    },
+    confirmButton = {
+      TextButton(
+        onClick = { onSave(repoText, tokenText) },
+        modifier = Modifier.testTag("update_source_save_btn"),
+      ) {
+        Text("Save & check", color = palette.accent, fontWeight = FontWeight.Bold)
+      }
+    },
+    dismissButton = {
+      Row {
+        if (repoText.isNotBlank() || tokenText.isNotBlank()) {
+          TextButton(onClick = { onSave("", "") }) {
+            Text("Reset", color = palette.danger, fontWeight = FontWeight.SemiBold)
+          }
+        }
+        TextButton(onClick = onDismiss) {
+          Text(strings.cancel, color = palette.muted)
+        }
+      }
+    },
+  )
 }
 
 @Composable
@@ -266,6 +464,7 @@ private fun UpdateHeroCard(
   reducedMotion: Boolean,
   onDownloadLatest: () -> Unit,
   onCheckForUpdates: () -> Unit,
+  onOpenSourceConfig: () -> Unit,
 ) {
   val data = state.data
   val palette = qrPalette
@@ -414,20 +613,30 @@ private fun UpdateHeroCard(
             ),
           contentAlignment = Alignment.Center,
         ) {
-          val iconVector = when (data.heroState) {
-            UpdateHeroState.CHECKING -> Icons.Rounded.Refresh
-            UpdateHeroState.UPDATE_AVAILABLE -> Icons.Rounded.Download
-            UpdateHeroState.UP_TO_DATE -> Icons.Rounded.Check
-            UpdateHeroState.ERROR -> Icons.Rounded.ErrorOutline
+          AnimatedContent(
+            targetState = data.heroState,
+            transitionSpec = {
+              val dur = if (reducedMotion) 0 else 220
+              (fadeIn(tween(dur)) + scaleIn(tween(dur), initialScale = 0.85f)) togetherWith
+                (fadeOut(tween(dur / 2)) + scaleOut(tween(dur / 2), targetScale = 0.85f))
+            },
+            label = "heroIconSwap",
+          ) { hero ->
+            val iconVector = when (hero) {
+              UpdateHeroState.CHECKING -> Icons.Rounded.Refresh
+              UpdateHeroState.UPDATE_AVAILABLE -> Icons.Rounded.Download
+              UpdateHeroState.UP_TO_DATE -> Icons.Rounded.Check
+              UpdateHeroState.ERROR -> Icons.Rounded.ErrorOutline
+            }
+            Icon(
+              imageVector = iconVector,
+              contentDescription = null,
+              tint = Color.White,
+              modifier = Modifier
+                .size(26.dp)
+                .rotate(if (hero == UpdateHeroState.CHECKING && !reducedMotion) spinAngle else 0f),
+            )
           }
-          Icon(
-            imageVector = iconVector,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier
-              .size(26.dp)
-              .rotate(if (data.heroState == UpdateHeroState.CHECKING && !reducedMotion) spinAngle else 0f),
-          )
         }
 
         Column {
@@ -448,12 +657,22 @@ private fun UpdateHeroCard(
         }
       }
 
-      Text(
-        text = data.statusMessage,
-        color = Color.White,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.Medium,
-      )
+      AnimatedContent(
+        targetState = data.statusMessage,
+        transitionSpec = {
+          val dur = if (reducedMotion) 0 else 220
+          fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
+        },
+        label = "heroStatusSwap",
+      ) { message ->
+        Text(
+          text = message,
+          color = Color.White,
+          fontSize = 14.5.sp,
+          lineHeight = 20.sp,
+          fontWeight = FontWeight.Medium,
+        )
+      }
 
       if (data.lastCheckedLabel.isNotBlank()) {
         Text(
@@ -502,6 +721,36 @@ private fun UpdateHeroCard(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        if (data.heroState == UpdateHeroState.ERROR && data.isPrivateOrNotFoundError) {
+          Button(
+            onClick = onOpenSourceConfig,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = Color.White.copy(alpha = 0.22f),
+              contentColor = Color.White,
+            ),
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .testTag("update_configure_source_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Tune,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = "Source",
+              fontSize = 13.5.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
         if (data.heroState == UpdateHeroState.UPDATE_AVAILABLE) {
           Button(
             onClick = onDownloadLatest,
@@ -652,7 +901,7 @@ private fun ReleasesTabContent(
   cardColor: Color,
   reducedMotion: Boolean,
   onToggleExpand: (String) -> Unit,
-  onDownloadUrl: (String) -> Unit,
+  onDownloadRelease: (UpdateReleaseItem) -> Unit,
 ) {
   val palette = qrPalette
 
@@ -801,7 +1050,7 @@ private fun ReleasesTabContent(
 
               val sizeSuffix = rel.downloadSizeLabel?.let { " \u00b7 $it" }.orEmpty()
               Button(
-                onClick = { onDownloadUrl(rel.downloadUrl) },
+                onClick = { onDownloadRelease(rel) },
                 colors = ButtonDefaults.buttonColors(
                   containerColor = palette.accent,
                   contentColor = Color.White,
@@ -1264,16 +1513,42 @@ private fun openExternalUrl(context: Context, url: String) {
   runCatching { context.startActivity(intent) }
 }
 
-private fun downloadApkOrOpen(context: Context, url: String, onShowToast: (String) -> Unit) {
+private fun downloadApkOrOpen(
+  context: Context,
+  url: String,
+  apiAssetUrl: String? = null,
+  githubToken: String = "",
+  onShowToast: (String) -> Unit,
+) {
   if (url.isBlank()) return
+  val cleanToken = githubToken.trim()
+  val isDirectAsset = url.endsWith(".apk", ignoreCase = true) ||
+    url.contains("/releases/download/", ignoreCase = true) ||
+    !apiAssetUrl.isNullOrBlank()
+  if (!isDirectAsset) {
+    openExternalUrl(context, url)
+    onShowToast("Opening release page...")
+    return
+  }
+
+  val effectiveUrl = if (cleanToken.isNotEmpty() && !apiAssetUrl.isNullOrBlank()) {
+    apiAssetUrl
+  } else {
+    url
+  }
+
   try {
-    val request = DownloadManager.Request(Uri.parse(url)).apply {
+    val request = DownloadManager.Request(Uri.parse(effectiveUrl)).apply {
       setTitle("QRStudio Release APK")
       setDescription("Downloading update in-app...")
       setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
       setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "qrstudio-release.apk")
       setAllowedOverMetered(true)
       setAllowedOverRoaming(true)
+      if (cleanToken.isNotEmpty() && !apiAssetUrl.isNullOrBlank()) {
+        addRequestHeader("Authorization", "Bearer $cleanToken")
+        addRequestHeader("Accept", "application/octet-stream")
+      }
     }
     val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     val downloadId = dm.enqueue(request)
@@ -1302,11 +1577,13 @@ private fun downloadApkOrOpen(context: Context, url: String, onShowToast: (Strin
         }
       }
     }
-    appContext.registerReceiver(
-      receiver,
-      IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-      Context.RECEIVER_EXPORTED
-    )
+    val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+    } else {
+      @Suppress("UnspecifiedRegisterReceiverFlag")
+      appContext.registerReceiver(receiver, filter)
+    }
   } catch (e: Exception) {
     openExternalUrl(context, url)
     onShowToast("Opening download...")

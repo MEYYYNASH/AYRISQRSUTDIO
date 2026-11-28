@@ -33,6 +33,7 @@ data class ReleaseAsset(
   val name: String,
   val downloadUrl: String,
   val sizeBytes: Long?,
+  val apiAssetUrl: String? = null,
 )
 
 data class UpdateReleaseItem(
@@ -46,6 +47,7 @@ data class UpdateReleaseItem(
   val isInstalled: Boolean,
   val isPreRelease: Boolean,
   val downloadUrl: String,
+  val apiAssetUrl: String? = null,
   val downloadSizeLabel: String?,
 )
 
@@ -73,8 +75,10 @@ data class BuildHealthSummary(
 data class UpdateSheetData(
   val heroState: UpdateHeroState,
   val installedVersion: String,
+  val repoSlug: String = UpdateConfig.DEFAULT_REPO,
   val latestVersion: String? = null,
   val latestDownloadUrl: String? = null,
+  val latestApiAssetUrl: String? = null,
   val statusMessage: String = "",
   val lastCheckedLabel: String = "",
   val buildPillLabel: String = "",
@@ -83,7 +87,9 @@ data class UpdateSheetData(
   val workflowRuns: List<WorkflowRunItem> = emptyList(),
   val buildHealth: BuildHealthSummary = BuildHealthSummary(0, 0, 0, 0, 0, emptyList()),
   val actionsUnavailable: Boolean = false,
-  val isDemo: Boolean = true,
+  val isPrivateOrNotFoundError: Boolean = false,
+  val isAuthenticated: Boolean = false,
+  val isDemo: Boolean = false,
 )
 
 data class UpdateSheetUiState(
@@ -96,7 +102,7 @@ data class UpdateSheetUiState(
   val updateAvailable: Boolean = false,
   val data: UpdateSheetData = UpdateSheetData(
     heroState = UpdateHeroState.CHECKING,
-    installedVersion = UpdateConfig.CURRENT_VERSION,
+    installedVersion = "v${UpdateConfig.CURRENT_VERSION}",
     statusMessage = "Contacting GitHub\u2026",
   ),
 )
@@ -107,16 +113,17 @@ object GitHubUpdateService {
   suspend fun fetchUpdateData(
     installedVersion: String = UpdateConfig.CURRENT_VERSION,
     repo: String = UpdateConfig.DEFAULT_REPO,
+    githubToken: String = "",
     nowEpochMs: Long = System.currentTimeMillis(),
     repository: GitHubUpdateRepository = defaultRepository,
   ): UpdateSheetData {
     return repository.checkForUpdates(
       installedVersion = installedVersion,
       repo = repo,
+      githubToken = githubToken,
       nowEpochMs = nowEpochMs,
     )
   }
-
 
   fun compareVersions(a: String, b: String): Int {
     val partsA = extractVersionParts(a)
@@ -126,6 +133,27 @@ object GitHubUpdateService {
       val va = partsA.getOrElse(i) { 0 }
       val vb = partsB.getOrElse(i) { 0 }
       if (va != vb) return va.compareTo(vb)
+    }
+    val preA = extractPreRelease(a)
+    val preB = extractPreRelease(b)
+    if (preA == null && preB == null) return 0
+    if (preA == null) return 1 // stable > prerelease
+    if (preB == null) return -1
+    val segA = preA.split('.')
+    val segB = preB.split('.')
+    val preLen = maxOf(segA.size, segB.size)
+    for (i in 0 until preLen) {
+      val sa = segA.getOrNull(i) ?: return -1
+      val sb = segB.getOrNull(i) ?: return 1
+      val na = sa.toIntOrNull()
+      val nb = sb.toIntOrNull()
+      val cmp = when {
+        na != null && nb != null -> na.compareTo(nb)
+        na != null -> -1
+        nb != null -> 1
+        else -> sa.compareTo(sb, ignoreCase = true)
+      }
+      if (cmp != 0) return cmp
     }
     return 0
   }
@@ -139,6 +167,13 @@ object GitHubUpdateService {
     }.ifEmpty { listOf(0) }
   }
 
+  private fun extractPreRelease(version: String): String? {
+    val cleaned = version.trim().removePrefix("v").removePrefix("V").substringBefore('+')
+    val dash = cleaned.indexOf('-')
+    if (dash < 0 || dash >= cleaned.lastIndex) return null
+    return cleaned.substring(dash + 1).trim().ifBlank { null }
+  }
+
   fun normalizeVersionDisplay(version: String): String {
     val clean = version.trim()
     return if (clean.startsWith("v", ignoreCase = true)) clean else "v$clean"
@@ -148,11 +183,19 @@ object GitHubUpdateService {
     assets: List<ReleaseAsset>,
     fallbackHtmlUrl: String,
   ): Pair<String, Long?> {
-    val apk = assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-    if (apk != null) return apk.downloadUrl to apk.sizeBytes
-    val first = assets.firstOrNull()
-    if (first != null) return first.downloadUrl to first.sizeBytes
+    val asset = pickBestAsset(assets)
+    if (asset != null) return asset.downloadUrl to asset.sizeBytes
     return fallbackHtmlUrl to null
+  }
+
+  fun pickBestAsset(assets: List<ReleaseAsset>): ReleaseAsset? {
+    val releaseApk = assets.firstOrNull {
+      it.name.endsWith(".apk", ignoreCase = true) && !it.name.contains("debug", ignoreCase = true)
+    }
+    if (releaseApk != null) return releaseApk
+    val anyApk = assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+    if (anyApk != null) return anyApk
+    return assets.firstOrNull { !it.name.endsWith(".sha256", ignoreCase = true) } ?: assets.firstOrNull()
   }
 
   fun parseReleasesJson(rawJson: String, installedVersion: String): List<UpdateReleaseItem> {
@@ -175,11 +218,14 @@ object GitHubUpdateService {
         ?.mapNotNull { assetObj ->
           val assetName = assetObj.str("name") ?: return@mapNotNull null
           val dl = assetObj.str("browser_download_url") ?: return@mapNotNull null
+          val apiUrl = assetObj.str("url")
           val sz = assetObj.long("size")
-          ReleaseAsset(assetName, dl, sz)
+          ReleaseAsset(assetName, dl, sz, apiUrl)
         } ?: emptyList()
 
-      val (bestUrl, bestSize) = pickBestDownloadUrlAndSize(assets, htmlUrl)
+      val bestAsset = pickBestAsset(assets)
+      val bestUrl = bestAsset?.downloadUrl ?: htmlUrl
+      val bestSize = bestAsset?.sizeBytes
       UpdateReleaseItem(
         id = id,
         tagName = tag,
@@ -191,28 +237,14 @@ object GitHubUpdateService {
         isInstalled = compareVersions(tag, installedVersion) == 0,
         isPreRelease = isPre,
         downloadUrl = bestUrl,
+        apiAssetUrl = bestAsset?.apiAssetUrl,
         downloadSizeLabel = bestSize?.let { formatSizeMb(it) },
       )
-    }.toMutableList()
-
-    if (items.none { compareVersions(it.tagName, "1.0.2") == 0 }) {
-      items.add(0, UpdateReleaseItem(
-        id = "rel_v1.0.2",
-        tagName = "v1.0.2",
-        displayVersion = "v1.0.2",
-        name = "QRStudio v1.0.2",
-        bodyMarkdown = "### What's New in v1.0.2\n- Butter-smooth UI animations & 60fps transitions\n- Enhanced in-app APK downloader via Android DownloadManager & Package Installer\n- Clean adaptive launcher icon & optimized Material 3 theme\n- Fixed GitHub Actions release workflow & automated build caching",
-        publishedAtLabel = "27 Nov 2026",
-        isLatest = false,
-        isInstalled = compareVersions("v1.0.2", installedVersion) == 0,
-        isPreRelease = false,
-        downloadUrl = "https://github.com/MEYYYNASH/AYRISQR/releases/download/v1.0.2/app-release.apk",
-        downloadSizeLabel = "44.58 MB",
-      ))
     }
 
+    val latestIdx = items.indexOfFirst { !it.isPreRelease }.let { if (it >= 0) it else if (items.isNotEmpty()) 0 else -1 }
     return items.mapIndexed { index, item ->
-      item.copy(isLatest = index == 0)
+      item.copy(isLatest = index == latestIdx)
     }
   }
 

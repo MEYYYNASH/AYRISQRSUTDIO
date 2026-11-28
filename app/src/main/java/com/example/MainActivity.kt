@@ -6,6 +6,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,10 +23,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +37,8 @@ import com.example.ui.ActiveOverlay
 import com.example.ui.MainTab
 import com.example.ui.MainViewModel
 import com.example.ui.components.DynamicIslandNavigation
+import com.example.ui.components.LocalAnimatedVisibilityScope
+import com.example.ui.components.LocalSharedTransitionScope
 import com.example.ui.components.QrMotion
 import com.example.ui.components.QrToastHost
 import com.example.ui.components.ThemePickerSheet
@@ -64,6 +66,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+private sealed interface RootDestination {
+  data object Onboarding : RootDestination
+  data class Tab(val tab: MainTab) : RootDestination
+  data class Overlay(val overlay: ActiveOverlay) : RootDestination
+}
+
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -75,6 +83,7 @@ class MainActivity : ComponentActivity() {
   }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun QrStudioRoot(viewModel: MainViewModel) {
   val prefs by viewModel.preferences.collectAsStateWithLifecycle()
@@ -136,9 +145,10 @@ fun QrStudioRoot(viewModel: MainViewModel) {
       }
     }
 
-    var lastOverlay by remember { mutableStateOf(ActiveOverlay.SETTINGS) }
-    if (overlay != ActiveOverlay.NONE) {
-      lastOverlay = overlay
+    val destination: RootDestination = when {
+      !prefs.onboardingCompleted -> RootDestination.Onboarding
+      overlay != ActiveOverlay.NONE -> RootDestination.Overlay(overlay)
+      else -> RootDestination.Tab(currentTab)
     }
 
     Box(
@@ -146,162 +156,287 @@ fun QrStudioRoot(viewModel: MainViewModel) {
         .fillMaxSize()
         .background(palette.background),
     ) {
-      AnimatedContent(
-        targetState = prefs.onboardingCompleted,
-        transitionSpec = {
-          val enterDur = if (reducedMotion) 0 else 380
-          val exitDur = if (reducedMotion) 0 else 240
-          if (targetState) {
-            // Completing onboarding -> smoothly enter main app
-            (fadeIn(tween(enterDur, easing = EaseOutEasing)) +
-              scaleIn(tween(enterDur, easing = EaseOutEasing), initialScale = 0.95f)) togetherWith
-              (fadeOut(tween(exitDur, easing = EaseOutEasing)) +
-                scaleOut(tween(exitDur, easing = EaseOutEasing), targetScale = 1.03f))
-          } else {
-            // Replaying onboarding from Settings -> gentle scale-in
-            (fadeIn(tween(enterDur, easing = EaseOutEasing)) +
-              scaleIn(tween(enterDur, easing = EaseOutEasing), initialScale = 1.03f)) togetherWith
-              (fadeOut(tween(exitDur, easing = EaseOutEasing)) +
-                scaleOut(tween(exitDur, easing = EaseOutEasing), targetScale = 0.96f))
-          }
-        },
-        label = "onboardingRootTransition",
-      ) { onboardingDone ->
-        if (!onboardingDone) {
-          OnboardingScreen(onFinish = { viewModel.completeOnboarding() })
-        } else {
+      SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+        val sharedScope = this
+        CompositionLocalProvider(LocalSharedTransitionScope provides sharedScope) {
           Box(modifier = Modifier.fillMaxSize()) {
-            // Primary 4-tab directional transition container
+            // Unified navigation AnimatedContent so shared elements & crossfades morph cleanly
+            // across Onboarding, all 4 primary tabs, and all full-screen overlay destinations.
             AnimatedContent(
-              targetState = currentTab,
+              targetState = destination,
               transitionSpec = {
-                val dur = if (reducedMotion) 0 else QrMotion.TAB_TRANSITION_MS
-                val forward = targetState.index >= initialState.index
-                val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) {
-                  if (forward) 64 else -64
-                } + fadeIn(tween(dur, easing = EaseOutEasing)) + scaleIn(
-                  animationSpec = tween(dur, easing = EaseOutEasing),
-                  initialScale = 0.985f,
-                )
-                val exit = slideOutHorizontally(tween(dur, easing = EaseOutEasing)) {
-                  if (forward) -48 else 48
-                } + fadeOut(tween((dur * 0.6f).toInt(), easing = EaseOutEasing)) + scaleOut(
-                  animationSpec = tween(dur, easing = EaseOutEasing),
-                  targetScale = 0.985f,
-                )
-                enter togetherWith exit
-              },
-              label = "tabTransition",
-            ) { tab ->
-              when (tab) {
-                MainTab.HOME -> HomeScreen(
-                  searchQuery = homeSearch,
-                  onSearchChange = viewModel::setHomeSearch,
-                  allRecords = allRecords,
-                  createdRecords = createdRecords,
-                  scannedRecords = scannedRecords,
-                  favoriteRecords = favoriteRecords,
-                  collections = collections,
-                  language = prefs.language,
-                  updateAvailable = updateSheetState.updateAvailable,
-                  onOpenUpdates = viewModel::openUpdateSheet,
-                  onOpenThemePicker = { viewModel.setThemeSheetVisible(true) },
-                  onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
-                  onNavigateCreate = { type -> viewModel.startNewQr(type) },
-                  onNavigateScan = { viewModel.selectTab(MainTab.SCAN) },
-                  onScanFromGallery = { viewModel.requestGalleryScan() },
-                  onOpenBatch = { viewModel.openOverlay(ActiveOverlay.BATCH) },
-                  onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.TEMPLATES) },
-                  onOpenCollections = { viewModel.openOverlay(ActiveOverlay.COLLECTIONS) },
-                  onOpenRecord = viewModel::openRecordResult,
-                  onEditRecord = viewModel::editSavedQr,
-                  onShareRecord = ::shareRecordImage,
-                  onCopyRecord = { rec ->
-                    copyText(context, rec.name, rec.rawPayload)
-                    viewModel.showToast("Copied to clipboard")
-                  },
-                  onToggleFavorite = viewModel::toggleFavorite,
-                  onDeleteRecord = { rec -> viewModel.deleteRecord(rec.id) },
-                )
-
-                MainTab.CREATE -> CreateScreen(
-                  state = createState,
-                  templates = templates,
-                  language = prefs.language,
-                  onSelectType = viewModel::selectQrType,
-                  onUpdateForm = viewModel::updateForm,
-                  onUpdateDesign = viewModel::updateDesign,
-                  onApplyTemplate = viewModel::applyTemplate,
-                  onGenerateAndSave = { scrollToQr ->
-                    viewModel.generateAndValidate(saveIfValid = true) {
-                      scrollToQr()
+                if (reducedMotion) {
+                  fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                  when {
+                    // Onboarding -> Main app or replaying Onboarding
+                    initialState is RootDestination.Onboarding || targetState is RootDestination.Onboarding -> {
+                      val enterDur = 380
+                      val exitDur = 240
+                      val enteringApp = targetState !is RootDestination.Onboarding
+                      (fadeIn(tween(enterDur, easing = EaseOutEasing)) +
+                        scaleIn(
+                          tween(enterDur, easing = EaseOutEasing),
+                          initialScale = if (enteringApp) 0.96f else 1.03f,
+                        )) togetherWith
+                        (fadeOut(tween(exitDur, easing = EaseOutEasing)) +
+                          scaleOut(
+                            tween(exitDur, easing = EaseOutEasing),
+                            targetScale = if (enteringApp) 1.03f else 0.96f,
+                          ))
                     }
-                  },
-                  onOpenDesignStudio = { viewModel.openOverlay(ActiveOverlay.DESIGN_STUDIO) },
-                  onOpenExport = {
-                    val payload = createState.payload
-                    if (payload.isNotBlank()) {
-                      viewModel.openExportSheet(
-                        title = createState.suggestedTitle.ifBlank { createState.selectedType.labelEn },
-                        payload = payload,
-                        design = createState.design,
+
+                    // Tab -> Tab: directional glide + fluid crossfade
+                    initialState is RootDestination.Tab && targetState is RootDestination.Tab -> {
+                      val dur = QrMotion.TAB_TRANSITION_MS
+                      val forward = (targetState as RootDestination.Tab).tab.index >=
+                        (initialState as RootDestination.Tab).tab.index
+                      val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) {
+                        if (forward) 56 else -56
+                      } + fadeIn(tween(dur, easing = EaseOutEasing)) + scaleIn(
+                        animationSpec = tween(dur, easing = EaseOutEasing),
+                        initialScale = 0.985f,
                       )
-                    } else {
-                      viewModel.generateAndValidate(saveIfValid = false)
+                      val exit = slideOutHorizontally(tween(dur, easing = EaseOutEasing)) {
+                        if (forward) -40 else 40
+                      } + fadeOut(tween((dur * 0.65f).toInt(), easing = EaseOutEasing)) + scaleOut(
+                        animationSpec = tween(dur, easing = EaseOutEasing),
+                        targetScale = 0.985f,
+                      )
+                      enter togetherWith exit
                     }
-                  },
-                  onOpenTemplatesLibrary = { viewModel.openOverlay(ActiveOverlay.TEMPLATES) },
-                  onScrollDirectionChanged = viewModel::setIslandToolsVisible,
-                )
 
-                MainTab.SCAN -> ScanScreen(
-                  scanState = scanState,
-                  scannedCount = scannedRecords.size,
-                  createdCount = createdRecords.size,
-                  vibrationEnabled = prefs.scannerVibration,
-                  soundEnabled = prefs.scannerSound,
-                  galleryRequestNonce = galleryRequestNonce,
-                  onCodesDetected = viewModel::onCodesDetected,
-                  onSelectMultiChoice = viewModel::selectMultiScanChoice,
-                  onDismissMultiChoice = viewModel::dismissScanResult,
-                  onGalleryImagePicked = { uri -> viewModel.decodeGalleryImage(context, uri) },
-                  onToggleCameraFacing = viewModel::toggleCameraFacing,
-                )
+                    // Tab -> Overlay: smooth rise + crossfade
+                    initialState is RootDestination.Tab && targetState is RootDestination.Overlay -> {
+                      val enterDur = QrMotion.OVERLAY_ENTER_MS
+                      val exitDur = 220
+                      (slideInVertically(tween(enterDur, easing = EaseOutEasing)) { it / 14 } +
+                        fadeIn(tween(enterDur, easing = EaseOutEasing)) +
+                        scaleIn(tween(enterDur, easing = EaseOutEasing), initialScale = 0.97f)) togetherWith
+                        (fadeOut(tween(exitDur, easing = EaseOutEasing)) +
+                          scaleOut(tween(exitDur, easing = EaseOutEasing), targetScale = 0.96f))
+                    }
 
-                MainTab.HISTORY -> HistoryScreen(
-                  allRecords = allRecords,
-                  collections = collections,
-                  filter = historyFilter,
-                  searchQuery = historySearch,
-                  language = prefs.language,
-                  onSearchChange = viewModel::setHistorySearch,
-                  onOpenRecord = viewModel::openRecordResult,
-                  onEditRecord = viewModel::editSavedQr,
-                  onRenameRecord = viewModel::renameRecord,
-                  onDuplicateRecord = viewModel::duplicateRecord,
-                  onShareRecord = ::shareRecordImage,
-                  onCopyRecord = { rec ->
-                    copyText(context, rec.name, rec.rawPayload)
-                    viewModel.showToast("Copied to clipboard")
-                  },
-                  onToggleFavorite = viewModel::toggleFavorite,
-                  onDeleteRecord = { rec -> viewModel.deleteRecord(rec.id) },
-                  onAddToCollection = viewModel::addQrToCollection,
-                  onCreateQrClick = { viewModel.selectTab(MainTab.CREATE) },
-                  onScanQrClick = { viewModel.selectTab(MainTab.SCAN) },
-                  onScrollDirectionChanged = viewModel::setIslandToolsVisible,
-                )
+                    // Overlay -> Tab: graceful settle back + crossfade
+                    initialState is RootDestination.Overlay && targetState is RootDestination.Tab -> {
+                      val enterDur = 280
+                      val exitDur = QrMotion.OVERLAY_EXIT_MS
+                      (fadeIn(tween(enterDur, easing = EaseOutEasing)) +
+                        scaleIn(tween(enterDur, easing = EaseOutEasing), initialScale = 0.96f)) togetherWith
+                        (slideOutVertically(tween(exitDur, easing = EaseOutEasing)) { it / 14 } +
+                          fadeOut(tween(exitDur, easing = EaseOutEasing)) +
+                          scaleOut(tween(exitDur, easing = EaseOutEasing), targetScale = 0.97f))
+                    }
+
+                    // Overlay -> Overlay: clean crossfade
+                    else -> QrMotion.crossfadeSpec(reducedMotion = false, durationMs = 260)
+                  }
+                }
+              },
+              label = "rootNavigationTransition",
+            ) { dest ->
+              CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                when (dest) {
+                  RootDestination.Onboarding -> OnboardingScreen(
+                    onFinish = { viewModel.completeOnboarding() },
+                  )
+
+                  is RootDestination.Tab -> when (dest.tab) {
+                    MainTab.HOME -> HomeScreen(
+                      searchQuery = homeSearch,
+                      onSearchChange = viewModel::setHomeSearch,
+                      allRecords = allRecords,
+                      createdRecords = createdRecords,
+                      scannedRecords = scannedRecords,
+                      favoriteRecords = favoriteRecords,
+                      collections = collections,
+                      language = prefs.language,
+                      updateAvailable = updateSheetState.updateAvailable,
+                      onOpenUpdates = viewModel::openUpdateSheet,
+                      onOpenThemePicker = { viewModel.setThemeSheetVisible(true) },
+                      onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
+                      onNavigateCreate = { type -> viewModel.startNewQr(type) },
+                      onNavigateScan = { viewModel.selectTab(MainTab.SCAN) },
+                      onScanFromGallery = { viewModel.requestGalleryScan() },
+                      onOpenBatch = { viewModel.openOverlay(ActiveOverlay.BATCH) },
+                      onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.TEMPLATES) },
+                      onOpenCollections = { viewModel.openOverlay(ActiveOverlay.COLLECTIONS) },
+                      onOpenRecord = viewModel::openRecordResult,
+                      onEditRecord = viewModel::editSavedQr,
+                      onShareRecord = ::shareRecordImage,
+                      onCopyRecord = { rec ->
+                        copyText(context, rec.name, rec.rawPayload)
+                        viewModel.showToast("Copied to clipboard")
+                      },
+                      onToggleFavorite = viewModel::toggleFavorite,
+                      onDeleteRecord = { rec -> viewModel.deleteRecord(rec.id) },
+                    )
+
+                    MainTab.CREATE -> CreateScreen(
+                      state = createState,
+                      templates = templates,
+                      language = prefs.language,
+                      onSelectType = viewModel::selectQrType,
+                      onUpdateForm = viewModel::updateForm,
+                      onUpdateDesign = viewModel::updateDesign,
+                      onApplyTemplate = viewModel::applyTemplate,
+                      onGenerateAndSave = { scrollToQr ->
+                        viewModel.generateAndValidate(saveIfValid = true) {
+                          scrollToQr()
+                        }
+                      },
+                      onOpenDesignStudio = { viewModel.openOverlay(ActiveOverlay.DESIGN_STUDIO) },
+                      onOpenExport = {
+                        val payload = createState.payload
+                        if (payload.isNotBlank()) {
+                          viewModel.openExportSheet(
+                            title = createState.suggestedTitle.ifBlank { createState.selectedType.labelEn },
+                            payload = payload,
+                            design = createState.design,
+                          )
+                        } else {
+                          viewModel.generateAndValidate(saveIfValid = false)
+                        }
+                      },
+                      onOpenTemplatesLibrary = { viewModel.openOverlay(ActiveOverlay.TEMPLATES) },
+                      onScrollDirectionChanged = viewModel::setIslandToolsVisible,
+                    )
+
+                    MainTab.SCAN -> ScanScreen(
+                      scanState = scanState,
+                      scannedCount = scannedRecords.size,
+                      createdCount = createdRecords.size,
+                      vibrationEnabled = prefs.scannerVibration,
+                      soundEnabled = prefs.scannerSound,
+                      galleryRequestNonce = galleryRequestNonce,
+                      onCodesDetected = viewModel::onCodesDetected,
+                      onSelectMultiChoice = viewModel::selectMultiScanChoice,
+                      onDismissMultiChoice = viewModel::dismissScanResult,
+                      onGalleryImagePicked = { uri -> viewModel.decodeGalleryImage(context, uri) },
+                      onToggleCameraFacing = viewModel::toggleCameraFacing,
+                    )
+
+                    MainTab.HISTORY -> HistoryScreen(
+                      allRecords = allRecords,
+                      collections = collections,
+                      filter = historyFilter,
+                      searchQuery = historySearch,
+                      language = prefs.language,
+                      onSearchChange = viewModel::setHistorySearch,
+                      onOpenRecord = viewModel::openRecordResult,
+                      onEditRecord = viewModel::editSavedQr,
+                      onRenameRecord = viewModel::renameRecord,
+                      onDuplicateRecord = viewModel::duplicateRecord,
+                      onShareRecord = ::shareRecordImage,
+                      onCopyRecord = { rec ->
+                        copyText(context, rec.name, rec.rawPayload)
+                        viewModel.showToast("Copied to clipboard")
+                      },
+                      onToggleFavorite = viewModel::toggleFavorite,
+                      onDeleteRecord = { rec -> viewModel.deleteRecord(rec.id) },
+                      onAddToCollection = viewModel::addQrToCollection,
+                      onCreateQrClick = { viewModel.selectTab(MainTab.CREATE) },
+                      onScanQrClick = { viewModel.selectTab(MainTab.SCAN) },
+                      onScrollDirectionChanged = viewModel::setIslandToolsVisible,
+                    )
+                  }
+
+                  is RootDestination.Overlay -> when (dest.overlay) {
+                    ActiveOverlay.DESIGN_STUDIO -> DesignStudioScreen(
+                      payload = createState.payload,
+                      design = createState.design,
+                      readability = createState.readability,
+                      language = prefs.language,
+                      onUpdateDesign = viewModel::updateDesign,
+                      onSaveTemplate = viewModel::saveCustomTemplate,
+                      onExport = {
+                        val payload = createState.payload.ifBlank { "https://qrstudio.app" }
+                        viewModel.openExportSheet(
+                          title = createState.suggestedTitle.ifBlank { "QRStudio" },
+                          payload = payload,
+                          design = createState.design,
+                        )
+                      },
+                      onBack = viewModel::closeOverlay,
+                    )
+
+                    ActiveOverlay.COLLECTIONS -> CollectionsScreen(
+                      collections = collections,
+                      allRecords = allRecords,
+                      onCreateCollection = viewModel::createCollection,
+                      onRenameCollection = viewModel::renameCollection,
+                      onToggleCollectionFavorite = viewModel::toggleCollectionFavorite,
+                      onDeleteCollection = viewModel::deleteCollection,
+                      onAddQrToCollection = viewModel::addQrToCollection,
+                      onRemoveQrFromCollection = viewModel::removeQrFromCollection,
+                      onOpenRecord = viewModel::openRecordResult,
+                      onBack = viewModel::closeOverlay,
+                    )
+
+                    ActiveOverlay.TEMPLATES -> TemplatesScreen(
+                      templates = templates,
+                      selectedTemplateId = createState.selectedTemplateId,
+                      language = prefs.language,
+                      onApplyTemplate = { tpl ->
+                        viewModel.applyTemplate(tpl)
+                        viewModel.selectTab(MainTab.CREATE)
+                      },
+                      onDeleteCustomTemplate = viewModel::deleteCustomTemplate,
+                      onBack = viewModel::closeOverlay,
+                    )
+
+                    ActiveOverlay.BATCH -> BatchScreen(
+                      state = batchState,
+                      onPickCsvUri = viewModel::loadBatchCsv,
+                      onLoadSample = viewModel::loadSampleBatchCsv,
+                      onSelectColumns = viewModel::setBatchColumns,
+                      onUpdateSharedDesign = viewModel::updateBatchSharedDesign,
+                      onUpdateRowDesign = viewModel::updateBatchRowDesign,
+                      onExportZip = viewModel::exportBatchZip,
+                      onExportPdf = viewModel::exportBatchPdf,
+                      onExportCsv = viewModel::exportBatchCsv,
+                      onSaveFileToUri = viewModel::saveFileToSafUri,
+                      onBack = viewModel::closeOverlay,
+                    )
+
+                    ActiveOverlay.SETTINGS -> SettingsScreen(
+                      preferences = prefs,
+                      storageBytes = storageBytes,
+                      updateAvailable = updateSheetState.updateAvailable,
+                      onOpenThemeSheet = { viewModel.setThemeSheetVisible(true) },
+                      onSetAppearanceMode = viewModel::setAppearanceMode,
+                      onSetLanguage = viewModel::setLanguage,
+                      onSetVibration = viewModel::setScannerVibration,
+                      onSetSound = viewModel::setScannerSound,
+                      onSetFrontCamera = viewModel::setDefaultFrontCamera,
+                      onSetDefaultExportFormat = viewModel::setDefaultExportFormat,
+                      onSetDefaultExportResolution = viewModel::setDefaultExportResolution,
+                      onClearExportCache = viewModel::clearExportCache,
+                      onClearScanned = viewModel::clearScannedHistory,
+                      onClearCreated = viewModel::clearCreatedHistory,
+                      onClearAllData = viewModel::clearAllLocalData,
+                      onOpenUpdateSheet = viewModel::openUpdateSheet,
+                      onSetGithubSource = viewModel::setGithubSource,
+                      onReplayOnboarding = viewModel::replayOnboarding,
+                      onBack = viewModel::closeOverlay,
+                    )
+
+                    ActiveOverlay.NONE -> Unit
+                  }
+                }
               }
             }
 
-            // Dynamic Island Navigation floating at bottom with smooth enter/exit
+            // Dynamic Island Navigation floating above shared element transitions
             AnimatedVisibility(
-              visible = overlay == ActiveOverlay.NONE,
+              visible = destination is RootDestination.Tab,
               enter = slideInVertically(tween(if (reducedMotion) 0 else 300, easing = EaseOutEasing)) { it } +
                 fadeIn(tween(if (reducedMotion) 0 else 220)),
               exit = slideOutVertically(tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing)) { it } +
                 fadeOut(tween(if (reducedMotion) 0 else 160)),
-              modifier = Modifier.align(Alignment.BottomCenter),
+              modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .renderInSharedTransitionScopeOverlay(zIndexInOverlay = 2f),
             ) {
               DynamicIslandNavigation(
                 currentTab = currentTab,
@@ -322,100 +457,6 @@ fun QrStudioRoot(viewModel: MainViewModel) {
                 onSelectHistoryFilter = viewModel::setHistoryFilter,
                 onSelectTab = viewModel::selectTab,
               )
-            }
-
-            // Full-screen overlays with smooth spring-like rise & preserved outgoing content
-            AnimatedVisibility(
-              visible = overlay != ActiveOverlay.NONE,
-              enter = slideInVertically(tween(if (reducedMotion) 0 else QrMotion.OVERLAY_ENTER_MS, easing = EaseOutEasing)) { it / 8 } +
-                fadeIn(tween(if (reducedMotion) 0 else 240, easing = EaseOutEasing)) +
-                scaleIn(tween(if (reducedMotion) 0 else QrMotion.OVERLAY_ENTER_MS, easing = EaseOutEasing), initialScale = 0.97f),
-              exit = slideOutVertically(tween(if (reducedMotion) 0 else QrMotion.OVERLAY_EXIT_MS, easing = EaseOutEasing)) { it / 10 } +
-                fadeOut(tween(if (reducedMotion) 0 else 180, easing = EaseOutEasing)) +
-                scaleOut(tween(if (reducedMotion) 0 else QrMotion.OVERLAY_EXIT_MS, easing = EaseOutEasing), targetScale = 0.97f),
-            ) {
-              when (lastOverlay) {
-                ActiveOverlay.DESIGN_STUDIO -> DesignStudioScreen(
-                  payload = createState.payload,
-                  design = createState.design,
-                  readability = createState.readability,
-                  language = prefs.language,
-                  onUpdateDesign = viewModel::updateDesign,
-                  onSaveTemplate = viewModel::saveCustomTemplate,
-                  onExport = {
-                    val payload = createState.payload.ifBlank { "https://qrstudio.app" }
-                    viewModel.openExportSheet(
-                      title = createState.suggestedTitle.ifBlank { "QRStudio" },
-                      payload = payload,
-                      design = createState.design,
-                    )
-                  },
-                  onBack = viewModel::closeOverlay,
-                )
-
-                ActiveOverlay.COLLECTIONS -> CollectionsScreen(
-                  collections = collections,
-                  allRecords = allRecords,
-                  onCreateCollection = viewModel::createCollection,
-                  onRenameCollection = viewModel::renameCollection,
-                  onToggleCollectionFavorite = viewModel::toggleCollectionFavorite,
-                  onDeleteCollection = viewModel::deleteCollection,
-                  onAddQrToCollection = viewModel::addQrToCollection,
-                  onRemoveQrFromCollection = viewModel::removeQrFromCollection,
-                  onOpenRecord = viewModel::openRecordResult,
-                  onBack = viewModel::closeOverlay,
-                )
-
-                ActiveOverlay.TEMPLATES -> TemplatesScreen(
-                  templates = templates,
-                  selectedTemplateId = createState.selectedTemplateId,
-                  language = prefs.language,
-                  onApplyTemplate = { tpl ->
-                    viewModel.applyTemplate(tpl)
-                    viewModel.selectTab(MainTab.CREATE)
-                  },
-                  onDeleteCustomTemplate = viewModel::deleteCustomTemplate,
-                  onBack = viewModel::closeOverlay,
-                )
-
-                ActiveOverlay.BATCH -> BatchScreen(
-                  state = batchState,
-                  onPickCsvUri = viewModel::loadBatchCsv,
-                  onLoadSample = viewModel::loadSampleBatchCsv,
-                  onSelectColumns = viewModel::setBatchColumns,
-                  onUpdateSharedDesign = viewModel::updateBatchSharedDesign,
-                  onUpdateRowDesign = viewModel::updateBatchRowDesign,
-                  onExportZip = viewModel::exportBatchZip,
-                  onExportPdf = viewModel::exportBatchPdf,
-                  onExportCsv = viewModel::exportBatchCsv,
-                  onSaveFileToUri = viewModel::saveFileToSafUri,
-                  onBack = viewModel::closeOverlay,
-                )
-
-                ActiveOverlay.SETTINGS -> SettingsScreen(
-                  preferences = prefs,
-                  storageBytes = storageBytes,
-                  updateAvailable = updateSheetState.updateAvailable,
-                  onOpenThemeSheet = { viewModel.setThemeSheetVisible(true) },
-                  onSetAppearanceMode = viewModel::setAppearanceMode,
-                  onSetLanguage = viewModel::setLanguage,
-                  onSetVibration = viewModel::setScannerVibration,
-                  onSetSound = viewModel::setScannerSound,
-                  onSetFrontCamera = viewModel::setDefaultFrontCamera,
-                  onSetDefaultExportFormat = viewModel::setDefaultExportFormat,
-                  onSetDefaultExportResolution = viewModel::setDefaultExportResolution,
-                  onClearExportCache = viewModel::clearExportCache,
-                  onClearScanned = viewModel::clearScannedHistory,
-                  onClearCreated = viewModel::clearCreatedHistory,
-                  onClearAllData = viewModel::clearAllLocalData,
-                  onOpenUpdateSheet = viewModel::openUpdateSheet,
-                  onSetGithubRepo = viewModel::setGithubRepo,
-                  onReplayOnboarding = viewModel::replayOnboarding,
-                  onBack = viewModel::closeOverlay,
-                )
-
-                ActiveOverlay.NONE -> Unit
-              }
             }
           }
         }
@@ -459,9 +500,12 @@ fun QrStudioRoot(viewModel: MainViewModel) {
       if (updateSheetState.isVisible) {
         UpdateBottomSheet(
           state = updateSheetState,
+          currentRepo = prefs.githubRepo,
+          currentToken = prefs.githubToken,
           onSelectTab = viewModel::selectUpdateTab,
           onToggleExpandRelease = viewModel::toggleExpandRelease,
-          onRefresh = { viewModel.refreshUpdates() },
+          onRefresh = { viewModel.refreshUpdates(force = true) },
+          onSaveSource = viewModel::setGithubSource,
           onShowToast = { msg -> viewModel.showToast(msg) },
           onDismiss = viewModel::closeUpdateSheet,
         )

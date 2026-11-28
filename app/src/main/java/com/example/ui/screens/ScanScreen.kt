@@ -92,6 +92,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.ParsedQrContent
 import com.example.ui.ScanUiState
 import com.example.ui.components.QrAnimatedCounter
+import com.example.ui.components.QrMotion
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.theme.EaseOutEasing
@@ -269,70 +270,29 @@ fun ScanScreen(
           .background(Color(0xFF0B1020)),
         contentAlignment = Alignment.Center,
       ) {
-        if (hasCameraPermission) {
-          CameraScannerPreview(
-            isPaused = scanState.isPaused,
-            useFrontCamera = scanState.isFrontCamera,
-            lifecycleOwner = lifecycleOwner,
-            onCameraBound = { boundCamera = it },
-            onCodesDetected = onCodesDetected,
-            modifier = Modifier.fillMaxSize(),
-          )
-        } else {
-          Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-          ) {
-            Box(
-              modifier = Modifier
-                .size(64.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(palette.accent.copy(alpha = 0.2f)),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
-            }
-            Text(
-              text = strings.cameraPermissionNeeded,
-              color = Color.White.copy(alpha = 0.9f),
-              fontSize = 14.5.sp,
-              textAlign = TextAlign.Center,
-            )
-            Row(
-              modifier = Modifier
-                .clip(CircleShape)
-                .background(palette.accent)
-                .qrPressFeedback { permissionLauncher.launch(Manifest.permission.CAMERA) }
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-                .testTag("grant_camera_permission_btn"),
-            ) {
-              Text(strings.grantCameraPermission, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            }
-            Row(
-              modifier = Modifier
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f))
-                .qrPressFeedback {
-                  galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-              Spacer(Modifier.width(6.dp))
-              Text(strings.scanFromGallery, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-          }
-        }
+        AnimatedContent(
+          targetState = hasCameraPermission,
+          transitionSpec = { QrMotion.crossfadeSpec(reducedMotion) },
+          label = "scanViewfinderCrossfade",
+          modifier = Modifier.fillMaxSize(),
+        ) { granted ->
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (granted) {
+              CameraScannerPreview(
+                isPaused = scanState.isPaused,
+                useFrontCamera = scanState.isFrontCamera,
+                lifecycleOwner = lifecycleOwner,
+                onCameraBound = { boundCamera = it },
+                onCodesDetected = onCodesDetected,
+                modifier = Modifier.fillMaxSize(),
+              )
 
-        // Reticle 200x200 with 4 white corner brackets (38dp, 4dp stroke, 12dp radius) & scan line
-        if (hasCameraPermission) {
-          Box(
-            modifier = Modifier
-              .size(200.dp)
-              .scale(reticleScale.value),
-          ) {
+              // Reticle 200x200 with 4 white corner brackets (38dp, 4dp stroke, 12dp radius) & scan line
+              Box(
+                modifier = Modifier
+                  .size(200.dp)
+                  .scale(reticleScale.value),
+              ) {
             val accentColor = palette.accent
             val lineFraction = if (scanState.isPaused || reducedMotion) 0.5f else scanLineProgress
             val lineAlpha = if (scanState.isPaused) 0.35f else 1f
@@ -436,6 +396,54 @@ fun ScanScreen(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
               )
+            }
+          }
+            } else {
+              Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(palette.accent.copy(alpha = 0.2f)),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
+                }
+                Text(
+                  text = strings.cameraPermissionNeeded,
+                  color = Color.White.copy(alpha = 0.9f),
+                  fontSize = 14.5.sp,
+                  textAlign = TextAlign.Center,
+                )
+                Row(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(palette.accent)
+                    .qrPressFeedback { permissionLauncher.launch(Manifest.permission.CAMERA) }
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .testTag("grant_camera_permission_btn"),
+                ) {
+                  Text(strings.grantCameraPermission, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .qrPressFeedback {
+                      galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(strings.scanFromGallery, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+              }
             }
           }
         }

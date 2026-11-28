@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,8 +65,12 @@ import androidx.compose.ui.unit.sp
 import com.example.data.CollectionWithItems
 import com.example.data.QrCollectionEntity
 import com.example.data.QrRecordEntity
+import com.example.ui.components.LocalAnimatedVisibilityScope
+import com.example.ui.components.LocalSharedTransitionScope
+import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.components.qrSharedBounds
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
 import com.example.ui.theme.isReducedMotion
@@ -71,6 +78,7 @@ import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrCardElevation
 import com.example.ui.theme.qrPalette
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun CollectionsScreen(
   collections: List<CollectionWithItems>,
@@ -106,7 +114,10 @@ fun CollectionsScreen(
       .navigationBarsPadding(),
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+      modifier = Modifier
+        .qrSharedBounds(QrSharedKeys.OVERLAY_COLLECTIONS)
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       IconButton(onClick = {
@@ -155,20 +166,26 @@ fun CollectionsScreen(
     }
 
     val reducedMotion = isReducedMotion
-    AnimatedContent(
-      targetState = activeDetail,
-      transitionSpec = {
-        val dur = if (reducedMotion) 0 else 280
-        val drillingIn = targetState != null
-        val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) { if (drillingIn) it / 6 else -it / 6 } +
-          fadeIn(tween(dur, easing = EaseOutEasing))
-        val exit = slideOutHorizontally(tween(dur / 2, easing = EaseOutEasing)) { if (drillingIn) -it / 8 else it / 8 } +
-          fadeOut(tween(dur / 2))
-        enter togetherWith exit
-      },
-      label = "collectionsDetailTransition",
-      modifier = Modifier.weight(1f),
-    ) { detail ->
+    SharedTransitionLayout(modifier = Modifier.weight(1f)) {
+      val nestedSharedScope = this
+      AnimatedContent(
+        targetState = activeDetail,
+        transitionSpec = {
+          val dur = if (reducedMotion) 0 else 280
+          val drillingIn = targetState != null
+          val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) { if (drillingIn) it / 8 else -it / 8 } +
+            fadeIn(tween(dur, easing = EaseOutEasing))
+          val exit = slideOutHorizontally(tween(dur / 2, easing = EaseOutEasing)) { if (drillingIn) -it / 10 else it / 10 } +
+            fadeOut(tween(dur / 2))
+          enter togetherWith exit
+        },
+        label = "collectionsDetailTransition",
+        modifier = Modifier.fillMaxSize(),
+      ) { detail ->
+        CompositionLocalProvider(
+          LocalSharedTransitionScope provides nestedSharedScope,
+          LocalAnimatedVisibilityScope provides this@AnimatedContent,
+        ) {
     if (detail == null) {
       Column(modifier = Modifier.fillMaxSize()) {
       Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
@@ -207,6 +224,7 @@ fun CollectionsScreen(
               border = qrCardBorder(),
               modifier = Modifier
                 .animateItem()
+                .qrSharedBounds(QrSharedKeys.collectionCard(colWithItems.collection.id))
                 .qrCardElevation(RoundedCornerShape(20.dp), 8.dp)
                 .qrPressFeedback { selectedCollectionId = colWithItems.collection.id },
             ) {
@@ -254,7 +272,15 @@ fun CollectionsScreen(
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                   Column(modifier = Modifier.weight(1f)) {
-                    Text(colWithItems.collection.name, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                      colWithItems.collection.name,
+                      color = palette.text,
+                      fontSize = 14.5.sp,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.qrSharedBounds(QrSharedKeys.collectionTitle(colWithItems.collection.id)),
+                    )
                     Text("${colWithItems.items.size} items", color = palette.muted, fontSize = 12.sp)
                   }
                   IconButton(
@@ -280,6 +306,60 @@ fun CollectionsScreen(
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        item(key = "detail_hero_${detail.collection.id}") {
+          Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = palette.card,
+            border = qrCardBorder(),
+            modifier = Modifier
+              .qrSharedBounds(QrSharedKeys.collectionCard(detail.collection.id))
+              .fillMaxWidth()
+              .qrCardElevation(RoundedCornerShape(22.dp), 8.dp),
+          ) {
+            Row(
+              modifier = Modifier.padding(16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(46.dp)
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(palette.accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = palette.accent, modifier = Modifier.size(24.dp))
+              }
+              Spacer(Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = detail.collection.name,
+                  color = palette.text,
+                  fontSize = 17.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.qrSharedBounds(QrSharedKeys.collectionTitle(detail.collection.id)),
+                )
+                Text(
+                  text = "${detail.items.size} items",
+                  color = palette.muted,
+                  fontSize = 12.5.sp,
+                )
+              }
+              IconButton(
+                onClick = { onToggleCollectionFavorite(detail.collection) },
+                modifier = Modifier.size(36.dp),
+              ) {
+                Icon(
+                  imageVector = if (detail.collection.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                  contentDescription = "Favorite collection",
+                  tint = if (detail.collection.isFavorite) palette.accent else palette.muted,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+            }
+          }
+        }
         if (detail.items.isEmpty()) {
           item {
             Text("No QR codes in this collection yet. Tap + above to add saved QR codes.", color = palette.muted, fontSize = 14.sp)
@@ -311,6 +391,8 @@ fun CollectionsScreen(
           }
         }
       }
+    }
+    }
     }
     }
   }

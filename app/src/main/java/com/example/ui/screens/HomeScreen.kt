@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -83,9 +84,13 @@ import com.example.model.QrPixelStyle
 import com.example.model.QrType
 import com.example.qr.QrEngine
 import com.example.ui.components.QrMatrixCanvas
+import com.example.ui.components.QrMotion
+import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.components.qrSharedBounds
+import com.example.ui.components.qrSharedElement
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.appStrings
 import com.example.ui.theme.isReducedMotion
@@ -138,50 +143,84 @@ fun HomeScreen(
 
   var pendingDelete by remember { mutableStateOf<QrRecordEntity?>(null) }
 
-  LazyColumn(
+  val reducedMotion = isReducedMotion
+
+  Column(
     modifier = Modifier
       .fillMaxSize()
       .background(palette.background)
       .statusBarsPadding(),
-    contentPadding = PaddingValues(
-      start = 18.dp,
-      end = 18.dp,
-      top = 20.dp,
-      bottom = 170.dp,
-    ),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    // Header
-    item {
+    // Pinned Header & Search Bar so focus stays intact during crossfade
+    Column(
+      modifier = Modifier
+        .widthIn(max = 600.dp)
+        .fillMaxWidth()
+        .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
       QrStaggeredReveal(index = 0) {
-      Row(
-        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Box(
-          modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(palette.accent),
-          contentAlignment = Alignment.Center,
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(
-            imageVector = Icons.Rounded.QrCode2,
-            contentDescription = strings.appName,
-            tint = Color.White,
-            modifier = Modifier.size(21.dp),
+          Box(
+            modifier = Modifier
+              .qrSharedElement(QrSharedKeys.BRAND_BADGE, zIndexInOverlay = 1f)
+              .size(36.dp)
+              .clip(RoundedCornerShape(11.dp))
+              .background(palette.accent),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.QrCode2,
+              contentDescription = strings.appName,
+              tint = Color.White,
+              modifier = Modifier.size(21.dp),
+            )
+          }
+          Spacer(Modifier.width(10.dp))
+          Text(
+            text = strings.appName,
+            color = palette.text,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier
+              .qrSharedBounds(QrSharedKeys.BRAND_TITLE, zIndexInOverlay = 1f)
+              .weight(1f),
           )
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-          text = strings.appName,
-          color = palette.text,
-          fontSize = 20.sp,
-          fontWeight = FontWeight.ExtraBold,
-          modifier = Modifier.weight(1f),
-        )
-        Box {
+          Box {
+            Surface(
+              shape = CircleShape,
+              color = palette.card,
+              border = qrCardBorder(),
+              modifier = Modifier
+                .size(40.dp)
+                .qrCardElevation(CircleShape, 6.dp)
+                .qrPressFeedback(onOpenUpdates)
+                .testTag("home_updates_button"),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Rounded.SystemUpdate,
+                  contentDescription = strings.updatesTitle,
+                  tint = palette.accent,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+            }
+            if (updateAvailable) {
+              Box(
+                modifier = Modifier
+                  .align(Alignment.TopEnd)
+                  .size(10.dp)
+                  .clip(CircleShape)
+                  .background(palette.accent),
+              )
+            }
+          }
+          Spacer(Modifier.width(8.dp))
           Surface(
             shape = CircleShape,
             color = palette.card,
@@ -189,169 +228,153 @@ fun HomeScreen(
             modifier = Modifier
               .size(40.dp)
               .qrCardElevation(CircleShape, 6.dp)
-              .qrPressFeedback(onOpenUpdates)
-              .testTag("home_updates_button"),
+              .qrPressFeedback(onOpenThemePicker)
+              .testTag("home_theme_button"),
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(
-                imageVector = Icons.Rounded.SystemUpdate,
-                contentDescription = strings.updatesTitle,
+                imageVector = Icons.Rounded.Palette,
+                contentDescription = strings.chooseTheme,
                 tint = palette.accent,
                 modifier = Modifier.size(20.dp),
               )
             }
           }
-          if (updateAvailable) {
-            Box(
-              modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(palette.accent),
-            )
-          }
-        }
-        Spacer(Modifier.width(8.dp))
-        Surface(
-          shape = CircleShape,
-          color = palette.card,
-          border = qrCardBorder(),
-          modifier = Modifier
-            .size(40.dp)
-            .qrCardElevation(CircleShape, 6.dp)
-            .qrPressFeedback(onOpenThemePicker)
-            .testTag("home_theme_button"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Rounded.Palette,
-              contentDescription = strings.chooseTheme,
-              tint = palette.accent,
-              modifier = Modifier.size(20.dp),
-            )
-          }
-        }
-        Spacer(Modifier.width(8.dp))
-        Surface(
-          shape = CircleShape,
-          color = palette.card,
-          border = qrCardBorder(),
-          modifier = Modifier
-            .size(40.dp)
-            .qrCardElevation(CircleShape, 6.dp)
-            .qrPressFeedback(onOpenSettings)
-            .testTag("home_settings_button"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Rounded.Settings,
-              contentDescription = strings.settings,
-              tint = palette.text,
-              modifier = Modifier.size(20.dp),
-            )
-          }
-        }
-      }
-      }
-    }
-
-    // Search field 48 high, radius 16
-    item {
-      val reducedMotion = isReducedMotion
-      QrStaggeredReveal(index = 1) {
-      Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = palette.card,
-        border = qrCardBorder(),
-        modifier = Modifier
-          .widthIn(max = 600.dp)
-          .fillMaxWidth()
-          .height(48.dp)
-          .qrCardElevation(RoundedCornerShape(16.dp), 6.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Search,
-            contentDescription = null,
-            tint = palette.muted,
-            modifier = Modifier.size(20.dp),
-          )
-          Spacer(Modifier.width(10.dp))
-          Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (searchQuery.isEmpty()) {
-              Text(
-                text = strings.searchSavedQr,
-                color = palette.muted,
-                fontSize = 14.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+          Spacer(Modifier.width(8.dp))
+          Surface(
+            shape = CircleShape,
+            color = palette.card,
+            border = qrCardBorder(),
+            modifier = Modifier
+              .qrSharedBounds(QrSharedKeys.OVERLAY_SETTINGS)
+              .size(40.dp)
+              .qrCardElevation(CircleShape, 6.dp)
+              .qrPressFeedback(onOpenSettings)
+              .testTag("home_settings_button"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = strings.settings,
+                tint = palette.text,
+                modifier = Modifier.size(20.dp),
               )
             }
-            BasicTextField(
-              value = searchQuery,
-              onValueChange = onSearchChange,
-              singleLine = true,
-              textStyle = TextStyle(
-                color = palette.text,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Medium,
-              ),
-              cursorBrush = SolidColor(palette.accent),
-              modifier = Modifier.fillMaxWidth().testTag("home_search_input"),
-            )
           }
-          AnimatedVisibility(
-            visible = searchQuery.isNotEmpty(),
-            enter = fadeIn(tween(if (reducedMotion) 0 else 160)) + scaleIn(tween(if (reducedMotion) 0 else 160), initialScale = 0.8f),
-            exit = fadeOut(tween(if (reducedMotion) 0 else 120)) + scaleOut(tween(if (reducedMotion) 0 else 120), targetScale = 0.8f),
+        }
+      }
+
+      // Search field 48 high, radius 16
+      QrStaggeredReveal(index = 1) {
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = palette.card,
+          border = qrCardBorder(),
+          modifier = Modifier
+            .qrSharedBounds(QrSharedKeys.SEARCH_BAR)
+            .fillMaxWidth()
+            .height(48.dp)
+            .qrCardElevation(RoundedCornerShape(16.dp), 6.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            IconButton(
-              onClick = { onSearchChange("") },
-              modifier = Modifier.size(32.dp),
+            Icon(
+              imageVector = Icons.Rounded.Search,
+              contentDescription = null,
+              tint = palette.muted,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+              if (searchQuery.isEmpty()) {
+                Text(
+                  text = strings.searchSavedQr,
+                  color = palette.muted,
+                  fontSize = 14.5.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              BasicTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                  color = palette.text,
+                  fontSize = 14.5.sp,
+                  fontWeight = FontWeight.Medium,
+                ),
+                cursorBrush = SolidColor(palette.accent),
+                modifier = Modifier.fillMaxWidth().testTag("home_search_input"),
+              )
+            }
+            AnimatedVisibility(
+              visible = searchQuery.isNotEmpty(),
+              enter = fadeIn(tween(if (reducedMotion) 0 else 160)) + scaleIn(tween(if (reducedMotion) 0 else 160), initialScale = 0.8f),
+              exit = fadeOut(tween(if (reducedMotion) 0 else 120)) + scaleOut(tween(if (reducedMotion) 0 else 120), targetScale = 0.8f),
             ) {
-              Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = palette.muted, modifier = Modifier.size(18.dp))
+              IconButton(
+                onClick = { onSearchChange("") },
+                modifier = Modifier.size(32.dp),
+              ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = palette.muted, modifier = Modifier.size(18.dp))
+              }
             }
           }
         }
       }
-      }
     }
 
-    // If user is searching, show search results right here
-    if (searchQuery.isNotBlank()) {
-      item {
-        SectionHeader(title = "${strings.searchSavedQr} (${filteredRecords.size})")
-      }
-      if (filteredRecords.isEmpty()) {
-        item {
-          EmptyHomeCard(title = strings.noSavedQrTitle, subtitle = strings.noSavedQrSubtitle)
-        }
-      } else {
-        items(filteredRecords, key = { "search_${it.id}" }) { record ->
-          Box(modifier = Modifier.animateItem()) {
-            HomeQrRow(
-              record = record,
-              isKhmer = isKhmer,
-              onOpen = { onOpenRecord(record) },
-              onEdit = { onEditRecord(record) },
-              onShare = { onShareRecord(record) },
-              onCopy = { onCopyRecord(record) },
-              onToggleFav = { onToggleFavorite(record) },
-              onDelete = { pendingDelete = record },
-            )
+    AnimatedContent(
+      targetState = searchQuery.isNotBlank(),
+      transitionSpec = { QrMotion.crossfadeSpec(reducedMotion) },
+      label = "homeSearchCrossfade",
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+    ) { isSearching ->
+      LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+          start = 18.dp,
+          end = 18.dp,
+          top = 4.dp,
+          bottom = 170.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        if (isSearching) {
+          item {
+            SectionHeader(title = "${strings.searchSavedQr} (${filteredRecords.size})")
           }
-        }
-      }
-    } else {
-      // Hero Card
-      item {
-        QrStaggeredReveal(index = 2) {
-        val heroMatrix = remember { QrEngine.encode("https://qrstudio.app", false) }
-        val heroAccentInt = palette.accent.toArgb().toLong() and 0xFFFFFFFFL
-        Surface(
+          if (filteredRecords.isEmpty()) {
+            item {
+              EmptyHomeCard(title = strings.noSavedQrTitle, subtitle = strings.noSavedQrSubtitle)
+            }
+          } else {
+            items(filteredRecords, key = { "search_${it.id}" }) { record ->
+              Box(modifier = Modifier.animateItem()) {
+                HomeQrRow(
+                  record = record,
+                  isKhmer = isKhmer,
+                  onOpen = { onOpenRecord(record) },
+                  onEdit = { onEditRecord(record) },
+                  onShare = { onShareRecord(record) },
+                  onCopy = { onCopyRecord(record) },
+                  onToggleFav = { onToggleFavorite(record) },
+                  onDelete = { pendingDelete = record },
+                )
+              }
+            }
+          }
+        } else {
+          // Hero Card
+          item {
+            QrStaggeredReveal(index = 2) {
+            val heroMatrix = remember { QrEngine.encode("https://qrstudio.app", false) }
+            val heroAccentInt = palette.accent.toArgb().toLong() and 0xFFFFFFFFL
+            Surface(
           shape = RoundedCornerShape(28.dp),
           color = palette.accent,
           modifier = Modifier
@@ -408,6 +431,7 @@ fun HomeScreen(
               shape = RoundedCornerShape(18.dp),
               color = Color.White,
               modifier = Modifier
+                .qrSharedBounds(QrSharedKeys.QR_PREVIEW_SURFACE)
                 .size(104.dp)
                 .rotate(4f),
             ) {
@@ -471,19 +495,28 @@ fun HomeScreen(
             icon = Icons.Rounded.DynamicFeed,
             label = strings.batch,
             onClick = onOpenBatch,
-            modifier = Modifier.weight(1f).testTag("shortcut_batch"),
+            modifier = Modifier
+              .weight(1f)
+              .qrSharedBounds(QrSharedKeys.OVERLAY_BATCH)
+              .testTag("shortcut_batch"),
           )
           HomeShortcutTile(
             icon = Icons.Rounded.AutoAwesomeMosaic,
             label = strings.templates,
             onClick = onOpenTemplates,
-            modifier = Modifier.weight(1f).testTag("shortcut_templates"),
+            modifier = Modifier
+              .weight(1f)
+              .qrSharedBounds(QrSharedKeys.OVERLAY_TEMPLATES)
+              .testTag("shortcut_templates"),
           )
           HomeShortcutTile(
             icon = Icons.Rounded.FolderOpen,
             label = strings.collections,
             onClick = onOpenCollections,
-            modifier = Modifier.weight(1f).testTag("shortcut_collections"),
+            modifier = Modifier
+              .weight(1f)
+              .qrSharedBounds(QrSharedKeys.OVERLAY_COLLECTIONS)
+              .testTag("shortcut_collections"),
           )
         }
         }
@@ -689,6 +722,8 @@ fun HomeScreen(
           }
         }
       }
+      }
+    }
     }
   }
 

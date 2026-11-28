@@ -82,9 +82,12 @@ import com.example.data.CollectionWithItems
 import com.example.data.QrRecordEntity
 import com.example.data.QrRecordSource
 import com.example.ui.HistoryFilter
+import com.example.ui.components.QrMotion
+import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.components.qrSharedBounds
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
@@ -157,133 +160,149 @@ fun HistoryScreen(
   var deleteTarget by remember { mutableStateOf<QrRecordEntity?>(null) }
   var collectionTarget by remember { mutableStateOf<QrRecordEntity?>(null) }
 
-  LazyColumn(
-    state = listState,
+  val reducedMotion = isReducedMotion
+
+  Column(
     modifier = Modifier
       .fillMaxSize()
       .background(palette.background)
       .statusBarsPadding(),
-    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 24.dp, bottom = 170.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item {
-      val reducedMotion = isReducedMotion
+    Column(
+      modifier = Modifier
+        .widthIn(max = 600.dp)
+        .fillMaxWidth()
+        .padding(start = 18.dp, end = 18.dp, top = 24.dp, bottom = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
       QrStaggeredReveal(index = 0) {
-      Row(
-        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = strings.tabHistory,
-          color = palette.text,
-          fontSize = 30.sp,
-          fontWeight = FontWeight.ExtraBold,
-          letterSpacing = (-0.9).sp,
-          modifier = Modifier.weight(1f),
-        )
-        Box(
-          modifier = Modifier
-            .clip(CircleShape)
-            .background(palette.accent.copy(alpha = 0.14f))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-          AnimatedContent(
-            targetState = filter to filtered.size,
-            transitionSpec = {
-              val dur = if (reducedMotion) 0 else 200
-              fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
-            },
-            label = "historyFilterBadge",
-          ) { (activeFilter, count) ->
-            Text(
-              text = when (activeFilter) {
-                HistoryFilter.CREATED -> "${strings.createdFilter} ($count)"
-                HistoryFilter.SCANNED -> "${strings.scannedFilter} ($count)"
-                HistoryFilter.FAVORITES -> "${strings.favoritesFilter} ($count)"
-              },
-              color = palette.accent,
-              fontSize = 12.5.sp,
-              fontWeight = FontWeight.Bold,
-            )
-          }
-        }
-      }
-      }
-    }
-
-    // Search bar
-    item {
-      val reducedMotion = isReducedMotion
-      QrStaggeredReveal(index = 1) {
-      Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = palette.card,
-        border = qrCardBorder(),
-        modifier = Modifier
-          .widthIn(max = 600.dp)
-          .fillMaxWidth()
-          .height(48.dp)
-          .qrCardElevation(RoundedCornerShape(16.dp), 6.dp),
-      ) {
         Row(
-          modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+          modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.muted, modifier = Modifier.size(20.dp))
-          Spacer(Modifier.width(10.dp))
-          Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (searchQuery.isEmpty()) {
-              Text(strings.searchSavedQr, color = palette.muted, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            BasicTextField(
-              value = searchQuery,
-              onValueChange = onSearchChange,
-              singleLine = true,
-              textStyle = TextStyle(color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium),
-              cursorBrush = SolidColor(palette.accent),
-              modifier = Modifier.fillMaxWidth().testTag("history_search_input"),
-            )
-          }
-          AnimatedVisibility(
-            visible = searchQuery.isNotEmpty(),
-            enter = fadeIn(tween(if (reducedMotion) 0 else 160)) + scaleIn(tween(if (reducedMotion) 0 else 160), initialScale = 0.8f),
-            exit = fadeOut(tween(if (reducedMotion) 0 else 120)) + scaleOut(tween(if (reducedMotion) 0 else 120), targetScale = 0.8f),
+          Text(
+            text = strings.tabHistory,
+            color = palette.text,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.9).sp,
+            modifier = Modifier.weight(1f),
+          )
+          Box(
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(palette.accent.copy(alpha = 0.14f))
+              .padding(horizontal = 12.dp, vertical = 6.dp),
           ) {
-            IconButton(onClick = { onSearchChange("") }, modifier = Modifier.size(32.dp)) {
-              Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = palette.muted, modifier = Modifier.size(18.dp))
+            AnimatedContent(
+              targetState = filter to filtered.size,
+              transitionSpec = {
+                val dur = if (reducedMotion) 0 else 200
+                fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
+              },
+              label = "historyFilterBadge",
+            ) { (activeFilter, count) ->
+              Text(
+                text = when (activeFilter) {
+                  HistoryFilter.CREATED -> "${strings.createdFilter} ($count)"
+                  HistoryFilter.SCANNED -> "${strings.scannedFilter} ($count)"
+                  HistoryFilter.FAVORITES -> "${strings.favoritesFilter} ($count)"
+                },
+                color = palette.accent,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+              )
             }
           }
         }
       }
+
+      // Search bar (morphs smoothly with HomeScreen search bar)
+      QrStaggeredReveal(index = 1) {
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = palette.card,
+          border = qrCardBorder(),
+          modifier = Modifier
+            .qrSharedBounds(QrSharedKeys.SEARCH_BAR)
+            .fillMaxWidth()
+            .height(48.dp)
+            .qrCardElevation(RoundedCornerShape(16.dp), 6.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.muted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+              if (searchQuery.isEmpty()) {
+                Text(strings.searchSavedQr, color = palette.muted, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              BasicTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                singleLine = true,
+                textStyle = TextStyle(color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium),
+                cursorBrush = SolidColor(palette.accent),
+                modifier = Modifier.fillMaxWidth().testTag("history_search_input"),
+              )
+            }
+            AnimatedVisibility(
+              visible = searchQuery.isNotEmpty(),
+              enter = fadeIn(tween(if (reducedMotion) 0 else 160)) + scaleIn(tween(if (reducedMotion) 0 else 160), initialScale = 0.8f),
+              exit = fadeOut(tween(if (reducedMotion) 0 else 120)) + scaleOut(tween(if (reducedMotion) 0 else 120), targetScale = 0.8f),
+            ) {
+              IconButton(onClick = { onSearchChange("") }, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = palette.muted, modifier = Modifier.size(18.dp))
+              }
+            }
+          }
+        }
       }
     }
 
-    if (filtered.isEmpty()) {
-      item {
-        QrStaggeredReveal(index = 2) {
-          HistoryEmptyState(
-            filter = filter,
-            onAction = if (filter == HistoryFilter.SCANNED) onScanQrClick else onCreateQrClick,
-          )
-        }
-      }
-    } else {
-      items(filtered, key = { it.id }) { record ->
-        Box(modifier = Modifier.animateItem()) {
-          HistoryRecordCard(
-            record = record,
-            isKhmer = isKhmer,
-            onOpen = { onOpenRecord(record) },
-            onRename = { renameTarget = record },
-            onEdit = { onEditRecord(record) },
-            onDuplicate = { onDuplicateRecord(record) },
-            onShare = { onShareRecord(record) },
-            onCopy = { onCopyRecord(record) },
-            onAddToCollection = { collectionTarget = record },
-            onToggleFavorite = { onToggleFavorite(record) },
-            onDelete = { deleteTarget = record },
-          )
+    AnimatedContent(
+      targetState = filter to filtered.isEmpty(),
+      transitionSpec = { QrMotion.crossfadeSpec(reducedMotion) },
+      label = "historyFilterContentCrossfade",
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+    ) { (activeFilter, isEmpty) ->
+      LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 170.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        if (isEmpty) {
+          item {
+            QrStaggeredReveal(index = 0) {
+              HistoryEmptyState(
+                filter = activeFilter,
+                onAction = if (activeFilter == HistoryFilter.SCANNED) onScanQrClick else onCreateQrClick,
+              )
+            }
+          }
+        } else {
+          items(filtered, key = { it.id }) { record ->
+            Box(modifier = Modifier.animateItem()) {
+              HistoryRecordCard(
+                record = record,
+                isKhmer = isKhmer,
+                onOpen = { onOpenRecord(record) },
+                onRename = { renameTarget = record },
+                onEdit = { onEditRecord(record) },
+                onDuplicate = { onDuplicateRecord(record) },
+                onShare = { onShareRecord(record) },
+                onCopy = { onCopyRecord(record) },
+                onAddToCollection = { collectionTarget = record },
+                onToggleFavorite = { onToggleFavorite(record) },
+                onDelete = { deleteTarget = record },
+              )
+            }
+          }
         }
       }
     }

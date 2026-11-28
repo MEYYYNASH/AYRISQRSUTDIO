@@ -228,12 +228,19 @@ class QrEngineAndExportTest {
         }
       ]
     """.trimIndent()
+    assertTrue(GitHubUpdateService.compareVersions("1.1.0-beta.1", "1.1.0") < 0)
+    assertTrue(GitHubUpdateService.compareVersions("1.1.0-beta.2", "1.1.0-beta.1") > 0)
+    assertEquals(
+      "MEYYYNASH/AYRISQR",
+      GitHubUpdateRepository.normalizeRepoSlug("https://www.github.com/MEYYYNASH/AYRISQR/releases"),
+    )
+
     val parsedReleases = GitHubUpdateService.parseReleasesJson(releasesJson, "1.0.1")
-    assertEquals(2, parsedReleases.size)
-    assertEquals("v1.0.2", parsedReleases.first().displayVersion)
+    assertEquals(1, parsedReleases.size)
+    assertEquals("v1.1.0", parsedReleases.first().displayVersion)
     assertTrue(parsedReleases.first().isLatest)
-    assertEquals("https://github.com/MEYYYNASH/AYRISQR/releases/download/v1.0.2/app-release.apk", parsedReleases.first().downloadUrl)
-    assertEquals("44.58 MB", parsedReleases.first().downloadSizeLabel)
+    assertEquals("https://dl/app.apk", parsedReleases.first().downloadUrl)
+    assertEquals("10.0 MB", parsedReleases.first().downloadSizeLabel)
   }
 
   @Test
@@ -348,12 +355,46 @@ class QrEngineAndExportTest {
     val rateLimitedRepo = GitHubUpdateRepository(client = rateLimitClient)
     val rateLimitedReleases = rateLimitedRepo.fetchReleases("MEYYYNASH/AYRISQR", nowEpochMs = nowMs)
     assertTrue(rateLimitedReleases is GitHubApiResult.RateLimited)
-    val limitedSheet = rateLimitedRepo.checkForUpdates("1.0.1", "MEYYYNASH/AYRISQR", nowMs)
+    val limitedSheet = rateLimitedRepo.checkForUpdates("1.0.1", "MEYYYNASH/AYRISQR", nowEpochMs = nowMs)
     assertEquals(UpdateHeroState.ERROR, limitedSheet.heroState)
     assertTrue(limitedSheet.statusMessage.contains("rate limit", ignoreCase = true))
 
     val retryRuns = rateLimitedRepo.fetchWorkflowRuns("MEYYYNASH/AYRISQR", nowEpochMs = nowMs)
     assertTrue(retryRuns is GitHubApiResult.RateLimited)
     assertTrue((retryRuns as GitHubApiResult.RateLimited).message.contains("2m"))
+
+    var capturedAuthHeader: String? = null
+    val privateRepoClient = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        capturedAuthHeader = chain.request().header("Authorization")
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(404)
+          .message("Not Found")
+          .body("""{"message":"Not Found"}""".toResponseBody(jsonMediaType))
+          .build()
+      }
+      .build()
+
+    val privateRepoHelper = GitHubUpdateRepository(client = privateRepoClient)
+    val notFoundSheet = privateRepoHelper.checkForUpdates(
+      installedVersion = "1.1.1",
+      repo = "MEYYYNASH/AYRISQR",
+      nowEpochMs = nowMs,
+      githubToken = "",
+    )
+    assertEquals(UpdateHeroState.ERROR, notFoundSheet.heroState)
+    assertTrue(notFoundSheet.isPrivateOrNotFoundError)
+    assertTrue(notFoundSheet.statusMessage.contains("MEYYYNASH/AYRISQR"))
+    assertEquals(null, capturedAuthHeader)
+
+    privateRepoHelper.checkForUpdates(
+      installedVersion = "1.1.1",
+      repo = "MEYYYNASH/AYRISQR",
+      nowEpochMs = nowMs,
+      githubToken = "ghp_test_token_123",
+    )
+    assertEquals("Bearer ghp_test_token_123", capturedAuthHeader)
   }
 }

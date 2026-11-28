@@ -74,48 +74,46 @@ class GitHubUpdateRepository(
   suspend fun checkForUpdates(
     installedVersion: String = UpdateConfig.CURRENT_VERSION,
     repo: String = UpdateConfig.DEFAULT_REPO,
+    githubToken: String = "",
     nowEpochMs: Long = System.currentTimeMillis(),
   ): UpdateSheetData {
     val cleanRepo = normalizeRepoSlug(repo.ifBlank { UpdateConfig.DEFAULT_REPO })
+    val cleanToken = githubToken.trim()
 
     if (!REPO_SLUG_REGEX.matches(cleanRepo)) {
       return UpdateSheetData(
         heroState = UpdateHeroState.ERROR,
         installedVersion = GitHubUpdateService.normalizeVersionDisplay(installedVersion),
-        statusMessage = "Invalid repository format. Use owner/name.",
+        repoSlug = cleanRepo.ifBlank { UpdateConfig.DEFAULT_REPO },
+        statusMessage = "Invalid repository format. Use owner/name (e.g. ${UpdateConfig.DEFAULT_REPO}).",
         lastCheckedLabel = "Last checked ${formatCheckedTime(nowEpochMs)}",
+        isPrivateOrNotFoundError = true,
+        isAuthenticated = cleanToken.isNotEmpty(),
         isDemo = false,
       )
     }
 
     return coroutineScope {
-      val releasesDeferred = async { fetchReleases(cleanRepo, installedVersion) }
-      val runsDeferred = async { fetchWorkflowRuns(cleanRepo, nowEpochMs) }
-
-      val releasesResult = releasesDeferred.await()
-      if (releasesResult !is GitHubApiResult.Success) {
-        val errorMessage = when (releasesResult) {
-          is GitHubApiResult.RateLimited -> releasesResult.message
-          is GitHubApiResult.HttpError -> releasesResult.message
-          is GitHubApiResult.NetworkError -> releasesResult.message
-        }
-        return@coroutineScope UpdateSheetData(
-          heroState = UpdateHeroState.ERROR,
-          installedVersion = GitHubUpdateService.normalizeVersionDisplay(installedVersion),
-          statusMessage = errorMessage,
-          lastCheckedLabel = "Last checked ${formatCheckedTime(nowEpochMs)}",
-          isDemo = false,
+      val releasesDeferred = async {
+        fetchReleases(
+          ownerRepo = cleanRepo,
+          installedVersion = installedVersion,
+          githubToken = cleanToken,
+          nowEpochMs = nowEpochMs,
+        )
+      }
+      val runsDeferred = async {
+        fetchWorkflowRuns(
+          ownerRepo = cleanRepo,
+          githubToken = cleanToken,
+          nowEpochMs = nowEpochMs,
         )
       }
 
-      val releases = releasesResult.data
+      val releasesResult = releasesDeferred.await()
       val runsResult = runsDeferred.await()
       val actionsUnavailable = runsResult !is GitHubApiResult.Success
       val runs = if (runsResult is GitHubApiResult.Success) runsResult.data else emptyList()
-
-      val latestRelease = releases.firstOrNull { !it.isPreRelease } ?: releases.firstOrNull()
-      val hasUpdate = latestRelease != null &&
-        GitHubUpdateService.compareVersions(latestRelease.tagName, installedVersion) > 0
 
       val latestRun = runs.firstOrNull()
       val pillKind = latestRun?.conclusionKind ?: RunConclusionKind.OTHER
@@ -127,9 +125,50 @@ class GitHubUpdateRepository(
         else -> "Build ${latestRun.statusLabel.lowercase(Locale.US)} \u00b7 ${latestRun.relativeTimeLabel}"
       }
 
+      if (releasesResult !is GitHubApiResult.Success) {
+        val (errorMessage, isAuthOrMissing) = when (releasesResult) {
+          is GitHubApiResult.RateLimited -> releasesResult.message to false
+          is GitHubApiResult.HttpError -> when (releasesResult.statusCode) {
+            404 -> {
+              val hint = if (cleanToken.isEmpty()) {
+                "Could not access $cleanRepo (HTTP 404). If the repository is private, tap Source to add a GitHub token or make it public."
+              } else {
+                "Could not find $cleanRepo (HTTP 404), or your GitHub token lacks Contents (read) permission."
+              }
+              hint to true
+            }
+            401, 403 -> {
+              "Authentication failed for $cleanRepo (HTTP ${releasesResult.statusCode}). Check your GitHub token in Source." to true
+            }
+            else -> releasesResult.message to false
+          }
+          is GitHubApiResult.NetworkError -> releasesResult.message to false
+        }
+        return@coroutineScope UpdateSheetData(
+          heroState = UpdateHeroState.ERROR,
+          installedVersion = GitHubUpdateService.normalizeVersionDisplay(installedVersion),
+          repoSlug = cleanRepo,
+          statusMessage = errorMessage,
+          lastCheckedLabel = "Last checked ${formatCheckedTime(nowEpochMs)}",
+          buildPillLabel = pillLabel,
+          buildPillKind = pillKind,
+          workflowRuns = runs,
+          buildHealth = GitHubUpdateService.computeBuildHealth(runs),
+          actionsUnavailable = actionsUnavailable,
+          isPrivateOrNotFoundError = isAuthOrMissing,
+          isAuthenticated = cleanToken.isNotEmpty(),
+          isDemo = false,
+        )
+      }
+
+      val releases = releasesResult.data
+      val latestRelease = releases.firstOrNull { !it.isPreRelease } ?: releases.firstOrNull()
+      val hasUpdate = latestRelease != null &&
+        GitHubUpdateService.compareVersions(latestRelease.tagName, installedVersion) > 0
+
       val heroState = if (hasUpdate) UpdateHeroState.UPDATE_AVAILABLE else UpdateHeroState.UP_TO_DATE
       val statusMsg = when {
-        latestRelease == null -> "No published releases yet."
+        latestRelease == null -> "Connected to $cleanRepo \u2014 no releases published yet."
         hasUpdate -> "Version ${latestRelease.displayVersion.removePrefix("v")} is ready to install."
         else -> "You're up to date."
       }
@@ -137,8 +176,10 @@ class GitHubUpdateRepository(
       UpdateSheetData(
         heroState = heroState,
         installedVersion = GitHubUpdateService.normalizeVersionDisplay(installedVersion),
+        repoSlug = cleanRepo,
         latestVersion = latestRelease?.displayVersion,
         latestDownloadUrl = latestRelease?.downloadUrl,
+        latestApiAssetUrl = latestRelease?.apiAssetUrl,
         statusMessage = statusMsg,
         lastCheckedLabel = "Last checked ${formatCheckedTime(nowEpochMs)}",
         buildPillLabel = pillLabel,
@@ -147,6 +188,8 @@ class GitHubUpdateRepository(
         workflowRuns = runs,
         buildHealth = GitHubUpdateService.computeBuildHealth(runs),
         actionsUnavailable = actionsUnavailable,
+        isPrivateOrNotFoundError = false,
+        isAuthenticated = cleanToken.isNotEmpty(),
         isDemo = false,
       )
     }
@@ -155,7 +198,8 @@ class GitHubUpdateRepository(
   suspend fun fetchReleases(
     ownerRepo: String,
     installedVersion: String = UpdateConfig.CURRENT_VERSION,
-    perPage: Int = 8,
+    perPage: Int = 10,
+    githubToken: String = "",
     nowEpochMs: Long = System.currentTimeMillis(),
   ): GitHubApiResult<List<UpdateReleaseItem>> {
     val cleanRepo = normalizeRepoSlug(ownerRepo)
@@ -163,7 +207,7 @@ class GitHubUpdateRepository(
       return GitHubApiResult.HttpError(400, "Invalid repository format. Use owner/name.")
     }
     val url = "${baseUrl.trimEnd('/')}/repos/$cleanRepo/releases?per_page=$perPage"
-    return executeJsonGet(url, nowEpochMs) { body ->
+    return executeJsonGet(url, githubToken, nowEpochMs) { body ->
       GitHubUpdateService.parseReleasesJson(body, installedVersion)
     }
   }
@@ -172,13 +216,14 @@ class GitHubUpdateRepository(
     ownerRepo: String,
     nowEpochMs: Long = System.currentTimeMillis(),
     perPage: Int = 10,
+    githubToken: String = "",
   ): GitHubApiResult<List<WorkflowRunItem>> {
     val cleanRepo = normalizeRepoSlug(ownerRepo)
     if (!REPO_SLUG_REGEX.matches(cleanRepo)) {
       return GitHubApiResult.HttpError(400, "Invalid repository format. Use owner/name.")
     }
     val url = "${baseUrl.trimEnd('/')}/repos/$cleanRepo/actions/runs?per_page=$perPage"
-    return executeJsonGet(url, nowEpochMs) { body ->
+    return executeJsonGet(url, githubToken, nowEpochMs) { body ->
       GitHubUpdateService.parseWorkflowRunsJson(body, nowEpochMs)
     }
   }
@@ -186,18 +231,23 @@ class GitHubUpdateRepository(
   @OptIn(ExperimentalCoroutinesApi::class)
   private suspend fun <T> executeJsonGet(
     url: String,
+    githubToken: String,
     nowEpochMs: Long,
     parser: (String) -> T,
   ): GitHubApiResult<T> = suspendCancellableCoroutine { cont ->
-    val request = Request.Builder()
+    val reqBuilder = Request.Builder()
       .url(url)
       .get()
       .header("Accept", "application/vnd.github+json")
       .header("X-GitHub-Api-Version", GITHUB_API_VERSION)
       .header("User-Agent", "QRStudio-Android/${UpdateConfig.CURRENT_VERSION}")
-      .build()
 
-    val call = client.newCall(request)
+    val token = githubToken.trim()
+    if (token.isNotEmpty()) {
+      reqBuilder.header("Authorization", "Bearer $token")
+    }
+
+    val call = client.newCall(reqBuilder.build())
     cont.invokeOnCancellation { call.cancel() }
 
     call.enqueue(object : Callback {
@@ -287,14 +337,6 @@ class GitHubUpdateRepository(
     return false
   }
 
-  private fun normalizeRepoSlug(raw: String): String {
-    return raw.trim()
-      .removePrefix("https://github.com/")
-      .removePrefix("http://github.com/")
-      .removeSuffix(".git")
-      .trim('/')
-  }
-
   private fun formatCheckedTime(epochMs: Long): String {
     return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochMs))
   }
@@ -303,6 +345,23 @@ class GitHubUpdateRepository(
     const val GITHUB_API_BASE = "https://api.github.com"
     const val GITHUB_API_VERSION = "2022-11-28"
     private val REPO_SLUG_REGEX = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+    fun normalizeRepoSlug(raw: String): String {
+      val trimmed = raw.trim()
+        .removePrefix("https://")
+        .removePrefix("http://")
+        .removePrefix("www.")
+        .removePrefix("github.com/")
+        .removePrefix("api.github.com/repos/")
+        .substringBefore('?')
+        .substringBefore('#')
+        .trim('/')
+      val segments = trimmed.split('/').filter { it.isNotBlank() }
+      if (segments.size < 2) return trimmed.removeSuffix(".git")
+      val owner = segments[0]
+      val repo = segments[1].removeSuffix(".git")
+      return "$owner/$repo"
+    }
 
     fun defaultOkHttpClient(): OkHttpClient {
       return OkHttpClient.Builder()

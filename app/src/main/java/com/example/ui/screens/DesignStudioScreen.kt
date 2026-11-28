@@ -84,9 +84,11 @@ import com.example.model.QrPixelStyle
 import com.example.qr.QrEngine
 import com.example.qr.ReadabilityReport
 import com.example.ui.components.QrCodePreviewCard
+import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.ReadabilityStatusBanner
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.components.qrSharedBounds
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
@@ -171,7 +173,9 @@ fun DesignStudioScreen(
         color = palette.text,
         fontSize = 18.sp,
         fontWeight = FontWeight.ExtraBold,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier
+          .qrSharedBounds(QrSharedKeys.DESIGN_STUDIO_CTA)
+          .weight(1f),
       )
       IconButton(onClick = { showSaveTemplateDialog = true }, modifier = Modifier.testTag("design_save_template")) {
         Icon(Icons.Rounded.BookmarkAdd, contentDescription = strings.saveTemplate, tint = palette.accent)
@@ -201,6 +205,7 @@ fun DesignStudioScreen(
       color = palette.card,
       border = qrCardBorder(),
       modifier = Modifier
+        .qrSharedBounds(QrSharedKeys.QR_PREVIEW_SURFACE)
         .fillMaxWidth()
         .padding(horizontal = 18.dp)
         .qrCardElevation(RoundedCornerShape(26.dp), 12.dp),

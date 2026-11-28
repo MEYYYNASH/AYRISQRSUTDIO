@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -46,8 +47,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BuiltInTemplates
 import com.example.model.QrTemplateModel
+import com.example.ui.components.QrMotion
+import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.components.qrSharedBounds
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
@@ -71,11 +75,6 @@ fun TemplatesScreen(
   val isKhmer = language == AppLanguage.KHMER
   var selectedCategory by remember { mutableStateOf("All") }
 
-  val filtered = remember(templates, selectedCategory) {
-    if (selectedCategory == "All") templates
-    else templates.filter { it.category.equals(selectedCategory, ignoreCase = true) }
-  }
-
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -84,7 +83,10 @@ fun TemplatesScreen(
       .navigationBarsPadding(),
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+      modifier = Modifier
+        .qrSharedBounds(QrSharedKeys.OVERLAY_TEMPLATES)
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       IconButton(onClick = onBack) {
@@ -127,40 +129,52 @@ fun TemplatesScreen(
 
     Spacer(Modifier.height(10.dp))
 
-    LazyVerticalGrid(
-      columns = GridCells.Fixed(2),
-      contentPadding = PaddingValues(18.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      items(filtered, key = { it.id }) { tpl ->
-        val selected = tpl.id == selectedTemplateId
-        Surface(
-          shape = RoundedCornerShape(20.dp),
-          color = palette.card,
-          border = if (selected) BorderStroke(2.dp, palette.accent) else qrCardBorder(),
-          modifier = Modifier
-            .animateItem()
-            .qrCardElevation(RoundedCornerShape(20.dp), 8.dp)
-            .qrPressFeedback {
-              onApplyTemplate(tpl)
-              onBack()
-            },
-        ) {
-          Column(
-            modifier = Modifier.padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    AnimatedContent(
+      targetState = selectedCategory,
+      transitionSpec = { QrMotion.crossfadeSpec(reducedMotion) },
+      label = "templatesCategoryCrossfade",
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+    ) { activeCategory ->
+      val categoryItems = remember(templates, activeCategory) {
+        if (activeCategory == "All") templates
+        else templates.filter { it.category.equals(activeCategory, ignoreCase = true) }
+      }
+      LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        items(categoryItems, key = { it.id }) { tpl ->
+          val selected = tpl.id == selectedTemplateId
+          Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = palette.card,
+            border = if (selected) BorderStroke(2.dp, palette.accent) else qrCardBorder(),
+            modifier = Modifier
+              .animateItem()
+              .qrCardElevation(RoundedCornerShape(20.dp), 8.dp)
+              .qrPressFeedback {
+                onApplyTemplate(tpl)
+                onBack()
+              },
           ) {
-            QrThumbnail(payload = "https://qrstudio.app", design = tpl.design, size = 96.dp)
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(tpl.displayName(isKhmer), color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tpl.category, color = palette.muted, fontSize = 12.sp, maxLines = 1)
-              }
-              if (!tpl.isBuiltIn) {
-                IconButton(onClick = { onDeleteCustomTemplate(tpl.id) }, modifier = Modifier.size(32.dp)) {
-                  Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete, tint = palette.danger, modifier = Modifier.size(18.dp))
+            Column(
+              modifier = Modifier.padding(14.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              QrThumbnail(payload = "https://qrstudio.app", design = tpl.design, size = 96.dp)
+              Spacer(Modifier.height(10.dp))
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(tpl.displayName(isKhmer), color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text(tpl.category, color = palette.muted, fontSize = 12.sp, maxLines = 1)
+                }
+                if (!tpl.isBuiltIn) {
+                  IconButton(onClick = { onDeleteCustomTemplate(tpl.id) }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete, tint = palette.danger, modifier = Modifier.size(18.dp))
+                  }
                 }
               }
             }

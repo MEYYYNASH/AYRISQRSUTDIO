@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,10 +64,14 @@ import com.example.qr.BatchRowItem
 import com.example.qr.ExportResult
 import com.example.qr.QrExporter
 import com.example.ui.BatchUiState
+import com.example.ui.components.QrMotion
+import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.components.qrSharedBounds
 import com.example.ui.theme.appStrings
+import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrCardElevation
 import com.example.ui.theme.qrPalette
@@ -119,8 +124,12 @@ fun BatchScreen(
       .statusBarsPadding()
       .navigationBarsPadding(),
   ) {
+    val reducedMotion = isReducedMotion
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+      modifier = Modifier
+        .qrSharedBounds(QrSharedKeys.OVERLAY_BATCH)
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       IconButton(onClick = onBack) {
@@ -231,6 +240,38 @@ fun BatchScreen(
             }
           }
         }
+        }
+      }
+
+      item(key = "batch_status_crossfade") {
+        AnimatedContent(
+          targetState = state.items.isNotEmpty(),
+          transitionSpec = { QrMotion.crossfadeSpec(reducedMotion) },
+          label = "batchLoadedCrossfade",
+        ) { hasItems ->
+          if (!hasItems) {
+            Surface(
+              shape = RoundedCornerShape(20.dp),
+              color = palette.card,
+              border = qrCardBorder(),
+              modifier = Modifier.fillMaxWidth().qrCardElevation(RoundedCornerShape(20.dp), 5.dp),
+            ) {
+              Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(Icons.Rounded.TableChart, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(
+                  text = "Choose a CSV file or load the sample to generate and export QR codes in bulk.",
+                  color = palette.muted,
+                  fontSize = 13.5.sp,
+                )
+              }
+            }
+          } else {
+            Spacer(Modifier.height(0.dp))
+          }
         }
       }
 

@@ -94,10 +94,12 @@ import com.example.model.QrTemplateModel
 import com.example.model.QrType
 import com.example.ui.CreateUiState
 import com.example.ui.components.QrCodePreviewCard
+import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.ReadabilityStatusBanner
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.components.qrSharedBounds
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
@@ -191,6 +193,7 @@ fun CreateScreen(
           color = palette.card,
           border = qrCardBorder(),
           modifier = Modifier
+            .qrSharedBounds(QrSharedKeys.DESIGN_STUDIO_CTA)
             .height(38.dp)
             .qrCardElevation(CircleShape, 5.dp)
             .qrPressFeedback(onOpenDesignStudio)
@@ -295,6 +298,7 @@ fun CreateScreen(
         color = palette.card,
         border = qrCardBorder(),
         modifier = Modifier
+          .qrSharedBounds(QrSharedKeys.QR_PREVIEW_SURFACE)
           .widthIn(max = 600.dp)
           .fillMaxWidth()
           .qrCardElevation(RoundedCornerShape(26.dp), 12.dp),

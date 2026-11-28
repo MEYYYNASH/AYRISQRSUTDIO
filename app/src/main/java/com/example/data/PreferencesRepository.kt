@@ -28,6 +28,7 @@ data class UserPreferences(
   val defaultExportFormat: ExportFormat = ExportFormat.PNG,
   val defaultExportResolution: Int = 1024,
   val githubRepo: String = "",
+  val githubToken: String = "",
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -42,6 +43,7 @@ class PreferencesRepository(private val context: Context) {
     val EXPORT_FORMAT = stringPreferencesKey("export_format")
     val EXPORT_RES = intPreferencesKey("export_res")
     val GITHUB_REPO = stringPreferencesKey("github_repo")
+    val GITHUB_TOKEN = stringPreferencesKey("github_token")
   }
 
   val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -62,6 +64,7 @@ class PreferencesRepository(private val context: Context) {
       } ?: ExportFormat.PNG,
       defaultExportResolution = prefs[Keys.EXPORT_RES] ?: 1024,
       githubRepo = prefs[Keys.GITHUB_REPO] ?: "",
+      githubToken = prefs[Keys.GITHUB_TOKEN] ?: "",
     )
   }
 
@@ -115,5 +118,12 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun setGithubRepo(repo: String) {
     context.dataStore.edit { it[Keys.GITHUB_REPO] = repo.trim() }
+  }
+
+  suspend fun setGithubSource(repo: String, token: String) {
+    context.dataStore.edit {
+      it[Keys.GITHUB_REPO] = repo.trim()
+      it[Keys.GITHUB_TOKEN] = token.trim()
+    }
   }
 }
