@@ -6,8 +6,8 @@ import java.util.Locale
 import java.util.TimeZone
 
 object UpdateConfig {
-  const val CURRENT_VERSION = "1.0.1"
-  const val DEFAULT_REPO = ""
+  const val CURRENT_VERSION = "1.0.2"
+  const val DEFAULT_REPO = "MEYYYNASH/AYRISQR"
 }
 
 enum class UpdateHeroState {
@@ -124,30 +124,29 @@ object GitHubUpdateService {
     val normInstalled = normalizeVersionDisplay(installedVersion)
     val demoReleasesRaw = listOf(
       Triple(
-        "v1.2.0",
-        "26 Nov 2026",
+        "v1.0.2",
+        "27 Nov 2026",
         """
-        ### What's New
-        - Added **SVG & Vector PDF** batch exports
-        - Faster **ML Kit** barcode detection in low light
-        - New `QRStudio` adaptive monochrome theme
-        - Fixed camera preview aspect ratio on foldables
-        """.trimIndent()
-      ),
-      Triple(
-        "v1.1.0",
-        "8 Nov 2026",
-        """
-        - Added custom logo presets and gradient eyes
-        - Improved CSV batch error reporting
+        ### What's New in v1.0.2
+        - Butter-smooth UI animations & 60fps transitions
+        - Enhanced in-app APK downloader via Android DownloadManager
+        - Clean adaptive launcher icon & optimized Material 3 theme
+        - Fixed GitHub Actions release workflow & automated build caching
         """.trimIndent()
       ),
       Triple(
         "v1.0.1",
-        "14 Oct 2026",
+        "14 Nov 2026",
         """
-        - Initial public release with 21 QR formats
-        - Full Khmer & English localization
+        - Added repository update sheet & GitHub Actions build health bar
+        - Improved QR code customization and export fidelity
+        """.trimIndent()
+      ),
+      Triple(
+        "v1.0.0",
+        "1 Nov 2026",
+        """
+        - Initial public release with 21 QR formats and offline-first generation
         """.trimIndent()
       ),
     )

@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -213,8 +215,7 @@ fun UpdateBottomSheet(
           reducedMotion = reducedMotion,
           onDownloadLatest = {
             state.data.latestDownloadUrl?.let { url ->
-              openExternalUrl(context, url)
-              onShowToast("Opening download...")
+              downloadApkOrOpen(context, url, onShowToast)
             }
           },
           onCheckForUpdates = onRefresh,
@@ -236,8 +237,7 @@ fun UpdateBottomSheet(
             reducedMotion = reducedMotion,
             onToggleExpand = onToggleExpandRelease,
             onDownloadUrl = { url ->
-              openExternalUrl(context, url)
-              onShowToast("Opening download...")
+              downloadApkOrOpen(context, url, onShowToast)
             },
           )
         } else {
@@ -1260,4 +1260,24 @@ private fun openExternalUrl(context: Context, url: String) {
     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
   }
   runCatching { context.startActivity(intent) }
+}
+
+private fun downloadApkOrOpen(context: Context, url: String, onShowToast: (String) -> Unit) {
+  if (url.isBlank()) return
+  try {
+    val request = DownloadManager.Request(Uri.parse(url)).apply {
+      setTitle("QRStudio Release APK")
+      setDescription("Downloading update in-app...")
+      setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+      setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "qrstudio-release.apk")
+      setAllowedOverMetered(true)
+      setAllowedOverRoaming(true)
+    }
+    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    dm.enqueue(request)
+    onShowToast("Downloading APK to Downloads...")
+  } catch (e: Exception) {
+    openExternalUrl(context, url)
+    onShowToast("Opening download...")
+  }
 }
