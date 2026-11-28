@@ -48,6 +48,7 @@ import com.example.ui.screens.ScanResultSheet
 import com.example.ui.screens.ScanScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TemplatesScreen
+import com.example.ui.screens.UpdateBottomSheet
 import com.example.ui.screens.copyText
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.QrStudioTheme
@@ -88,6 +89,7 @@ fun QrStudioRoot(viewModel: MainViewModel) {
   val toast by viewModel.toast.collectAsStateWithLifecycle()
   val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
   val galleryRequestNonce by viewModel.galleryScanRequestNonce.collectAsStateWithLifecycle()
+  val updateSheetState by viewModel.updateSheetState.collectAsStateWithLifecycle()
 
   val allRecords by viewModel.allRecords.collectAsStateWithLifecycle()
   val createdRecords by viewModel.createdRecords.collectAsStateWithLifecycle()
@@ -170,6 +172,7 @@ fun QrStudioRoot(viewModel: MainViewModel) {
               favoriteRecords = favoriteRecords,
               collections = collections,
               language = prefs.language,
+              updateAvailable = updateSheetState.updateAvailable,
               onOpenThemePicker = { viewModel.setThemeSheetVisible(true) },
               onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
               onNavigateCreate = { type -> viewModel.startNewQr(type) },
@@ -352,6 +355,7 @@ fun QrStudioRoot(viewModel: MainViewModel) {
             ActiveOverlay.SETTINGS -> SettingsScreen(
               preferences = prefs,
               storageBytes = storageBytes,
+              updateAvailable = updateSheetState.updateAvailable,
               onOpenThemeSheet = { viewModel.setThemeSheetVisible(true) },
               onSetAppearanceMode = viewModel::setAppearanceMode,
               onSetLanguage = viewModel::setLanguage,
@@ -364,6 +368,8 @@ fun QrStudioRoot(viewModel: MainViewModel) {
               onClearScanned = viewModel::clearScannedHistory,
               onClearCreated = viewModel::clearCreatedHistory,
               onClearAllData = viewModel::clearAllLocalData,
+              onOpenUpdateSheet = viewModel::openUpdateSheet,
+              onSetGithubRepo = viewModel::setGithubRepo,
               onBack = viewModel::closeOverlay,
             )
 
@@ -404,6 +410,16 @@ fun QrStudioRoot(viewModel: MainViewModel) {
           onExportToCache = viewModel::exportToCacheAndRun,
           onSaveToSafUri = viewModel::saveFileToSafUri,
           onDismiss = viewModel::closeExportSheet,
+        )
+      }
+
+      if (updateSheetState.isVisible) {
+        UpdateBottomSheet(
+          state = updateSheetState,
+          onSelectTab = viewModel::selectUpdateTab,
+          onToggleExpandRelease = viewModel::toggleExpandRelease,
+          onRefresh = { viewModel.refreshUpdates() },
+          onDismiss = viewModel::closeUpdateSheet,
         )
       }
 

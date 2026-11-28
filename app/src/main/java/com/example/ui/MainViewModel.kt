@@ -36,6 +36,11 @@ import com.example.qr.ReadabilityReport
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.QrThemeId
 import com.example.ui.theme.ThemeAppearanceMode
+import com.example.update.GitHubUpdateService
+import com.example.update.UpdateConfig
+import com.example.update.UpdateHeroState
+import com.example.update.UpdateSheetUiState
+import com.example.update.UpdateTab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -44,6 +49,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -218,11 +224,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _galleryScanRequestNonce = MutableStateFlow(0)
   val galleryScanRequestNonce: StateFlow<Int> = _galleryScanRequestNonce.asStateFlow()
 
+  private val _updateSheetState = MutableStateFlow(UpdateSheetUiState())
+  val updateSheetState: StateFlow<UpdateSheetUiState> = _updateSheetState.asStateFlow()
+
   private var encodeJob: Job? = null
   private var toastJob: Job? = null
+  private var updateJob: Job? = null
 
   init {
     refreshStorageUsage()
+    viewModelScope.launch {
+      val initialPrefs = repository.preferencesRepository.preferences.first()
+      if (initialPrefs.githubRepo.isNotBlank()) {
+        refreshUpdates(repoOverride = initialPrefs.githubRepo)
+      }
+    }
   }
 
   fun showToast(message: String, isError: Boolean = false) {
@@ -881,6 +897,75 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       repository.clearAllLocalData()
       refreshStorageUsage()
       showToast("All local data cleared")
+    }
+  }
+
+  // --- App Updates ---
+
+  fun openUpdateSheet() {
+    _updateSheetState.update { it.copy(isVisible = true) }
+    val now = System.currentTimeMillis()
+    val last = _updateSheetState.value.lastCheckEpochMs
+    if (last == 0L || (now - last) > 60_000L) {
+      refreshUpdates()
+    }
+  }
+
+  fun closeUpdateSheet() {
+    _updateSheetState.update { it.copy(isVisible = false) }
+  }
+
+  fun selectUpdateTab(tab: UpdateTab) {
+    _updateSheetState.update { it.copy(selectedTab = tab) }
+  }
+
+  fun toggleExpandRelease(releaseId: String) {
+    _updateSheetState.update {
+      it.copy(expandedReleaseId = if (it.expandedReleaseId == releaseId) null else releaseId)
+    }
+  }
+
+  fun refreshUpdates(repoOverride: String? = null) {
+    if (updateJob?.isActive == true) return
+    val repo = repoOverride ?: preferences.value.githubRepo
+    updateJob = viewModelScope.launch {
+      _updateSheetState.update { cur ->
+        cur.copy(
+          isChecking = true,
+          data = cur.data.copy(
+            heroState = UpdateHeroState.CHECKING,
+            installedVersion = "v${UpdateConfig.CURRENT_VERSION}",
+            statusMessage = "Contacting GitHub\u2026",
+          ),
+        )
+      }
+      val now = System.currentTimeMillis()
+      val result = GitHubUpdateService.fetchUpdateData(
+        installedVersion = UpdateConfig.CURRENT_VERSION,
+        repo = repo,
+        nowEpochMs = now,
+      )
+      _updateSheetState.update { cur ->
+        cur.copy(
+          isChecking = false,
+          hasCheckedOnce = true,
+          lastCheckEpochMs = now,
+          updateAvailable = result.heroState == UpdateHeroState.UPDATE_AVAILABLE,
+          data = result,
+        )
+      }
+    }
+  }
+
+  fun setGithubRepo(repo: String) {
+    val clean = repo.trim().removePrefix("https://github.com/").trim('/')
+    viewModelScope.launch {
+      repository.preferencesRepository.setGithubRepo(clean)
+      _updateSheetState.update { it.copy(lastCheckEpochMs = 0L, expandedReleaseId = null) }
+      if (_updateSheetState.value.isVisible || clean.isNotBlank()) {
+        refreshUpdates(repoOverride = clean)
+      }
+      showToast(if (clean.isBlank()) "Update checker set to Demo Mode" else "Repository saved: $clean")
     }
   }
 }

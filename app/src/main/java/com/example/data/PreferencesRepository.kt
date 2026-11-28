@@ -27,6 +27,7 @@ data class UserPreferences(
   val defaultFrontCamera: Boolean = false,
   val defaultExportFormat: ExportFormat = ExportFormat.PNG,
   val defaultExportResolution: Int = 1024,
+  val githubRepo: String = "",
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -40,6 +41,7 @@ class PreferencesRepository(private val context: Context) {
     val FRONT_CAMERA = booleanPreferencesKey("front_camera")
     val EXPORT_FORMAT = stringPreferencesKey("export_format")
     val EXPORT_RES = intPreferencesKey("export_res")
+    val GITHUB_REPO = stringPreferencesKey("github_repo")
   }
 
   val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -59,6 +61,7 @@ class PreferencesRepository(private val context: Context) {
         ExportFormat.entries.firstOrNull { it.name == f }
       } ?: ExportFormat.PNG,
       defaultExportResolution = prefs[Keys.EXPORT_RES] ?: 1024,
+      githubRepo = prefs[Keys.GITHUB_REPO] ?: "",
     )
   }
 
@@ -108,5 +111,9 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun setDefaultExportResolution(res: Int) {
     context.dataStore.edit { it[Keys.EXPORT_RES] = res }
+  }
+
+  suspend fun setGithubRepo(repo: String) {
+    context.dataStore.edit { it[Keys.GITHUB_REPO] = repo.trim() }
   }
 }

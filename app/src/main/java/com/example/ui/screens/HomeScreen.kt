@@ -97,6 +97,7 @@ fun HomeScreen(
   favoriteRecords: List<QrRecordEntity>,
   collections: List<CollectionWithItems>,
   language: AppLanguage,
+  updateAvailable: Boolean = false,
   onOpenThemePicker: () -> Unit,
   onOpenSettings: () -> Unit,
   onNavigateCreate: (QrType) -> Unit,
@@ -189,22 +190,33 @@ fun HomeScreen(
           }
         }
         Spacer(Modifier.width(8.dp))
-        Surface(
-          shape = CircleShape,
-          color = palette.card,
-          border = qrCardBorder(),
-          modifier = Modifier
-            .size(40.dp)
-            .qrCardElevation(CircleShape, 6.dp)
-            .qrPressFeedback(onOpenSettings)
-            .testTag("home_settings_button"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Rounded.Settings,
-              contentDescription = strings.settings,
-              tint = palette.text,
-              modifier = Modifier.size(20.dp),
+        Box {
+          Surface(
+            shape = CircleShape,
+            color = palette.card,
+            border = qrCardBorder(),
+            modifier = Modifier
+              .size(40.dp)
+              .qrCardElevation(CircleShape, 6.dp)
+              .qrPressFeedback(onOpenSettings)
+              .testTag("home_settings_button"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = strings.settings,
+                tint = palette.text,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+          if (updateAvailable) {
+            Box(
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(palette.accent),
             )
           }
         }

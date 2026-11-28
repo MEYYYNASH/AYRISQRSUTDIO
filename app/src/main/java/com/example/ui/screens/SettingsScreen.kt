@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -58,11 +60,13 @@ import com.example.ui.theme.appStrings
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrCardElevation
 import com.example.ui.theme.qrPalette
+import com.example.update.UpdateConfig
 
 @Composable
 fun SettingsScreen(
   preferences: UserPreferences,
   storageBytes: Long,
+  updateAvailable: Boolean,
   onOpenThemeSheet: () -> Unit,
   onSetAppearanceMode: (ThemeAppearanceMode) -> Unit,
   onSetLanguage: (AppLanguage) -> Unit,
@@ -75,6 +79,8 @@ fun SettingsScreen(
   onClearScanned: () -> Unit,
   onClearCreated: () -> Unit,
   onClearAllData: () -> Unit,
+  onOpenUpdateSheet: () -> Unit,
+  onSetGithubRepo: (String) -> Unit,
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
@@ -84,7 +90,7 @@ fun SettingsScreen(
 
   var showLicensesDialog by remember { mutableStateOf(false) }
   var showClearAllConfirm by remember { mutableStateOf(false) }
-  var updateCheckedMessage by remember { mutableStateOf<String?>(null) }
+  var repoInput by remember(preferences.githubRepo) { mutableStateOf(preferences.githubRepo) }
 
   Column(
     modifier = Modifier
@@ -258,30 +264,84 @@ fun SettingsScreen(
         }
       }
 
-      // Update Checker (honest offline status)
+      // Update Checker
       item {
         SettingsCard(title = strings.updateChecker) {
-          Text("Current version: 1.0.0", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Current version: v${UpdateConfig.CURRENT_VERSION}",
+              color = palette.text,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.weight(1f),
+            )
+            if (updateAvailable) {
+              Box(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(palette.accent.copy(alpha = 0.16f))
+                  .padding(horizontal = 10.dp, vertical = 4.dp),
+              ) {
+                Text("Update ready", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
           Spacer(Modifier.height(4.dp))
           Text(
-            text = updateCheckedMessage ?: strings.updateUnavailable,
+            text = if (preferences.githubRepo.isBlank()) {
+              "Preview releases and CI build health in Demo Mode, or enter an owner/repo below."
+            } else {
+              "Checking releases and Actions from ${preferences.githubRepo}"
+            },
             color = palette.muted,
             fontSize = 12.5.sp,
           )
           Spacer(Modifier.height(10.dp))
           Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedTextField(
+              value = repoInput,
+              onValueChange = { repoInput = it },
+              singleLine = true,
+              placeholder = { Text("owner/repo (optional)", fontSize = 13.sp, color = palette.muted) },
+              colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = palette.accent,
+                unfocusedBorderColor = palette.line,
+                focusedTextColor = palette.text,
+                unfocusedTextColor = palette.text,
+              ),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.weight(1f).testTag("settings_github_repo_input"),
+            )
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.background)
+                .clickable { onSetGithubRepo(repoInput) }
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .testTag("settings_save_repo_button"),
+            ) {
+              Text("Save", color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+          Spacer(Modifier.height(12.dp))
+          Row(
             modifier = Modifier
               .clip(CircleShape)
-              .background(palette.background)
-              .qrPressFeedback {
-                updateCheckedMessage = "Update checking is unavailable — no update server is configured in this offline build."
-              }
-              .padding(horizontal = 16.dp, vertical = 10.dp),
+              .background(palette.accent)
+              .qrPressFeedback(onOpenUpdateSheet)
+              .padding(horizontal = 18.dp, vertical = 11.dp)
+              .testTag("settings_check_updates_button"),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Check for updates", color = palette.accent, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            Text("Check for updates", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
           }
         }
       }
@@ -294,7 +354,7 @@ fun SettingsScreen(
             Spacer(Modifier.width(8.dp))
             Column {
               Text("QRStudio — QR Code Creator & Scanner", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-              Text("Version 1.0.0 • Offline-First Android Toolkit", color = palette.muted, fontSize = 12.5.sp)
+              Text("Version ${UpdateConfig.CURRENT_VERSION} • Offline-First Android Toolkit", color = palette.muted, fontSize = 12.5.sp)
             }
           }
           Spacer(Modifier.height(10.dp))

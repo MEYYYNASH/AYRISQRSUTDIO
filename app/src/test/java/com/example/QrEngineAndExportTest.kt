@@ -16,6 +16,11 @@ import com.example.qr.QrReadabilityChecker
 import com.example.ui.localization.EnglishStrings
 import com.example.ui.localization.KhmerStrings
 import com.example.ui.theme.QrThemes
+import com.example.update.GitHubUpdateService
+import com.example.update.ReleaseAsset
+import com.example.update.RunConclusionKind
+import com.example.update.UpdateConfig
+import com.example.update.UpdateHeroState
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
@@ -161,5 +166,76 @@ class QrEngineAndExportTest {
     assertEquals(5, BuiltInTemplates.all.size)
     assertTrue(KhmerStrings.tabHome.isNotBlank())
     assertTrue(EnglishStrings.tabHome.isNotBlank())
+  }
+
+  @Test
+  fun `update service compares versions picks apk asset and parses github json`() {
+    assertEquals("1.0.1", UpdateConfig.CURRENT_VERSION)
+    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.0.1") > 0)
+    assertEquals(0, GitHubUpdateService.compareVersions("v1.0.1", "1.0.1"))
+    assertTrue(GitHubUpdateService.compareVersions("1.0.0", "1.0.1") < 0)
+
+    val (apkUrl, apkSize) = GitHubUpdateService.pickBestDownloadUrlAndSize(
+      assets = listOf(
+        ReleaseAsset("notes.txt", "https://example.com/notes.txt", 1024L),
+        ReleaseAsset("qrstudio-v1.2.0.apk", "https://example.com/app.apk", 18_000_000L),
+      ),
+      fallbackHtmlUrl = "https://github.com/owner/repo/releases/tag/v1.2.0",
+    )
+    assertEquals("https://example.com/app.apk", apkUrl)
+    assertEquals(18_000_000L, apkSize)
+
+    val (fallbackUrl, fallbackSize) = GitHubUpdateService.pickBestDownloadUrlAndSize(
+      assets = emptyList(),
+      fallbackHtmlUrl = "https://github.com/owner/repo/releases/tag/v1.2.0",
+    )
+    assertEquals("https://github.com/owner/repo/releases/tag/v1.2.0", fallbackUrl)
+    assertEquals(null, fallbackSize)
+
+    val releasesJson = """
+      [
+        {
+          "id": 10,
+          "tag_name": "v1.2.0",
+          "name": "QRStudio v1.2.0",
+          "draft": true,
+          "prerelease": false,
+          "published_at": "2026-11-27T10:00:00Z",
+          "html_url": "https://github.com/o/r/releases/tag/v1.2.0",
+          "body": "- Draft item",
+          "assets": []
+        },
+        {
+          "id": 11,
+          "tag_name": "v1.1.0",
+          "name": "QRStudio v1.1.0",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-11-26T10:00:00Z",
+          "html_url": "https://github.com/o/r/releases/tag/v1.1.0",
+          "body": "### Highlights\n- **Fast** APK build",
+          "assets": [
+            {"name": "app.apk", "browser_download_url": "https://dl/app.apk", "size": 10485760}
+          ]
+        }
+      ]
+    """.trimIndent()
+    val parsedReleases = GitHubUpdateService.parseReleasesJson(releasesJson, "1.0.1")
+    assertEquals(1, parsedReleases.size)
+    assertEquals("v1.1.0", parsedReleases.first().displayVersion)
+    assertTrue(parsedReleases.first().isLatest)
+    assertEquals("https://dl/app.apk", parsedReleases.first().downloadUrl)
+    assertEquals("10.0 MB", parsedReleases.first().downloadSizeLabel)
+
+    val demo = GitHubUpdateService.buildDemoData(installedVersion = "1.0.1")
+    assertEquals(UpdateHeroState.UPDATE_AVAILABLE, demo.heroState)
+    assertEquals(3, demo.releases.size)
+    assertEquals(8, demo.workflowRuns.size)
+    assertEquals(5, demo.buildHealth.passedCount)
+    assertEquals(1, demo.buildHealth.failedCount)
+    assertEquals(RunConclusionKind.RUNNING, demo.buildPillKind)
+
+    val upToDateDemo = GitHubUpdateService.buildDemoData(installedVersion = "1.2.0")
+    assertEquals(UpdateHeroState.UP_TO_DATE, upToDateDemo.heroState)
   }
 }
