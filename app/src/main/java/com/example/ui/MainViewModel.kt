@@ -235,14 +235,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     refreshStorageUsage()
     viewModelScope.launch {
       val initialPrefs = repository.preferencesRepository.preferences.first()
-      if (initialPrefs.githubRepo.isNotBlank()) {
-        refreshUpdates(repoOverride = initialPrefs.githubRepo)
-      } else {
-        val demo = GitHubUpdateService.buildDemoData(UpdateConfig.CURRENT_VERSION)
-        _updateSheetState.update {
-          it.copy(updateAvailable = demo.heroState == UpdateHeroState.UPDATE_AVAILABLE)
-        }
-      }
+      val repoToUse = initialPrefs.githubRepo.ifBlank { UpdateConfig.DEFAULT_REPO }
+      refreshUpdates(repoOverride = repoToUse)
     }
   }
 
@@ -970,7 +964,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       if (_updateSheetState.value.isVisible || clean.isNotBlank()) {
         refreshUpdates(repoOverride = clean)
       }
-      showToast(if (clean.isBlank()) "Update checker set to Demo Mode" else "Repository saved: $clean")
+      showToast(if (clean.isBlank()) "Repository reset to default" else "Repository saved: $clean")
     }
   }
 }

@@ -76,11 +76,7 @@ class GitHubUpdateRepository(
     repo: String = UpdateConfig.DEFAULT_REPO,
     nowEpochMs: Long = System.currentTimeMillis(),
   ): UpdateSheetData {
-    val cleanRepo = normalizeRepoSlug(repo)
-    if (cleanRepo.isBlank()) {
-      delay(1000L)
-      return GitHubUpdateService.buildDemoData(installedVersion, nowEpochMs)
-    }
+    val cleanRepo = normalizeRepoSlug(repo.ifBlank { UpdateConfig.DEFAULT_REPO })
 
     if (!REPO_SLUG_REGEX.matches(cleanRepo)) {
       return UpdateSheetData(

@@ -234,17 +234,6 @@ class QrEngineAndExportTest {
     assertTrue(parsedReleases.first().isLatest)
     assertEquals("https://github.com/MEYYYNASH/AYRISQR/releases/download/v1.0.2/app-release.apk", parsedReleases.first().downloadUrl)
     assertEquals("44.58 MB", parsedReleases.first().downloadSizeLabel)
-
-    val demo = GitHubUpdateService.buildDemoData(installedVersion = "1.0.1")
-    assertEquals(UpdateHeroState.UPDATE_AVAILABLE, demo.heroState)
-    assertEquals(3, demo.releases.size)
-    assertEquals(8, demo.workflowRuns.size)
-    assertEquals(5, demo.buildHealth.passedCount)
-    assertEquals(1, demo.buildHealth.failedCount)
-    assertEquals(RunConclusionKind.RUNNING, demo.buildPillKind)
-
-    val upToDateDemo = GitHubUpdateService.buildDemoData(installedVersion = "1.2.0")
-    assertEquals(UpdateHeroState.UP_TO_DATE, upToDateDemo.heroState)
   }
 
   @Test
