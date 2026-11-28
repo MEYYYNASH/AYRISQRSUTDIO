@@ -1,13 +1,5 @@
 package com.example.update
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -110,126 +102,19 @@ data class UpdateSheetUiState(
 )
 
 object GitHubUpdateService {
+  private val defaultRepository: GitHubUpdateRepository by lazy { GitHubUpdateRepository() }
 
   suspend fun fetchUpdateData(
     installedVersion: String = UpdateConfig.CURRENT_VERSION,
     repo: String = UpdateConfig.DEFAULT_REPO,
     nowEpochMs: Long = System.currentTimeMillis(),
+    repository: GitHubUpdateRepository = defaultRepository,
   ): UpdateSheetData {
-    val cleanRepo = repo.trim().removePrefix("https://github.com/").trim('/')
-    if (cleanRepo.isBlank()) {
-      delay(1000L)
-      return buildDemoData(installedVersion, nowEpochMs)
-    }
-
-    if (!Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(cleanRepo)) {
-      return UpdateSheetData(
-        heroState = UpdateHeroState.ERROR,
-        installedVersion = normalizeVersionDisplay(installedVersion),
-        statusMessage = "Invalid repository format. Use owner/name.",
-        lastCheckedLabel = formatCheckedTime(nowEpochMs),
-        isDemo = false,
-      )
-    }
-
-    return withContext(Dispatchers.IO) {
-      try {
-        coroutineScope {
-          val releasesDeferred = async {
-            httpGetJson("https://api.github.com/repos/$cleanRepo/releases?per_page=8")
-          }
-          val runsDeferred = async {
-            runCatching {
-              httpGetJson("https://api.github.com/repos/$cleanRepo/actions/runs?per_page=10")
-            }
-          }
-
-          val releasesResult = releasesDeferred.await()
-          if (releasesResult.statusCode != 200) {
-            val msg = when (releasesResult.statusCode) {
-              404 -> "Could not find releases for this repository."
-              403, 429 -> "GitHub API rate limit reached. Try again later."
-              else -> "GitHub returned HTTP ${releasesResult.statusCode}."
-            }
-            return@coroutineScope UpdateSheetData(
-              heroState = UpdateHeroState.ERROR,
-              installedVersion = normalizeVersionDisplay(installedVersion),
-              statusMessage = msg,
-              lastCheckedLabel = formatCheckedTime(nowEpochMs),
-              isDemo = false,
-            )
-          }
-
-          val releases = parseReleasesJson(releasesResult.body, installedVersion)
-          val runsOutcome = runsDeferred.await()
-          val actionsUnavailable = runsOutcome.isFailure || runsOutcome.getOrNull()?.statusCode != 200
-          val runs = if (!actionsUnavailable) {
-            parseWorkflowRunsJson(runsOutcome.getOrThrow().body, nowEpochMs)
-          } else {
-            emptyList()
-          }
-
-          val latestRelease = releases.firstOrNull { !it.isPreRelease } ?: releases.firstOrNull()
-          val hasUpdate = latestRelease != null &&
-            compareVersions(latestRelease.tagName, installedVersion) > 0
-
-          val latestRun = runs.firstOrNull()
-          val pillKind = latestRun?.conclusionKind ?: RunConclusionKind.OTHER
-          val pillLabel = when {
-            latestRun == null -> ""
-            latestRun.conclusionKind == RunConclusionKind.RUNNING -> "Build running \u00b7 ${latestRun.relativeTimeLabel}"
-            latestRun.conclusionKind == RunConclusionKind.PASSED -> "Build passed \u00b7 ${latestRun.relativeTimeLabel}"
-            latestRun.conclusionKind == RunConclusionKind.FAILED -> "Build failed \u00b7 ${latestRun.relativeTimeLabel}"
-            else -> "Build ${latestRun.statusLabel.lowercase(Locale.US)} \u00b7 ${latestRun.relativeTimeLabel}"
-          }
-
-          val heroState = when {
-            hasUpdate -> UpdateHeroState.UPDATE_AVAILABLE
-            else -> UpdateHeroState.UP_TO_DATE
-          }
-          val statusMsg = when {
-            latestRelease == null ->
-              "No published releases yet."
-            hasUpdate ->
-              "Version ${latestRelease.displayVersion.removePrefix("v")} is ready to install."
-            else ->
-              "You're up to date."
-          }
-
-          UpdateSheetData(
-            heroState = heroState,
-            installedVersion = normalizeVersionDisplay(installedVersion),
-            latestVersion = latestRelease?.displayVersion,
-            latestDownloadUrl = latestRelease?.downloadUrl,
-            statusMessage = statusMsg,
-            lastCheckedLabel = "Last checked ${formatCheckedTime(nowEpochMs)}",
-            buildPillLabel = pillLabel,
-            buildPillKind = pillKind,
-            releases = releases,
-            workflowRuns = runs,
-            buildHealth = computeBuildHealth(runs),
-            actionsUnavailable = actionsUnavailable,
-            isDemo = false,
-          )
-        }
-      } catch (io: IOException) {
-        UpdateSheetData(
-          heroState = UpdateHeroState.ERROR,
-          installedVersion = normalizeVersionDisplay(installedVersion),
-          statusMessage = "Unable to reach GitHub. Check your connection.",
-          lastCheckedLabel = "Last checked ${formatCheckedTime(nowEpochMs)}",
-          isDemo = false,
-        )
-      } catch (e: Exception) {
-        UpdateSheetData(
-          heroState = UpdateHeroState.ERROR,
-          installedVersion = normalizeVersionDisplay(installedVersion),
-          statusMessage = e.message ?: "Update check failed.",
-          lastCheckedLabel = "Last checked ${formatCheckedTime(nowEpochMs)}",
-          isDemo = false,
-        )
-      }
-    }
+    return repository.checkForUpdates(
+      installedVersion = installedVersion,
+      repo = repo,
+      nowEpochMs = nowEpochMs,
+    )
   }
 
   fun buildDemoData(
@@ -591,26 +476,6 @@ object GitHubUpdateService {
       }
     }
     return null
-  }
-
-  private data class HttpResponse(val statusCode: Int, val body: String)
-
-  private fun httpGetJson(urlString: String): HttpResponse {
-    val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-      requestMethod = "GET"
-      connectTimeout = 8000
-      readTimeout = 8000
-      setRequestProperty("Accept", "application/vnd.github+json")
-      setRequestProperty("User-Agent", "QRStudio-Android/${UpdateConfig.CURRENT_VERSION}")
-    }
-    return try {
-      val code = conn.responseCode
-      val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-      val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-      HttpResponse(code, body)
-    } finally {
-      conn.disconnect()
-    }
   }
 }
 

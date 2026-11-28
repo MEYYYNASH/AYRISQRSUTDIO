@@ -16,6 +16,8 @@ import com.example.qr.QrReadabilityChecker
 import com.example.ui.localization.EnglishStrings
 import com.example.ui.localization.KhmerStrings
 import com.example.ui.theme.QrThemes
+import com.example.update.GitHubApiResult
+import com.example.update.GitHubUpdateRepository
 import com.example.update.GitHubUpdateService
 import com.example.update.ReleaseAsset
 import com.example.update.RunConclusionKind
@@ -26,6 +28,12 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -237,5 +245,126 @@ class QrEngineAndExportTest {
 
     val upToDateDemo = GitHubUpdateService.buildDemoData(installedVersion = "1.2.0")
     assertEquals(UpdateHeroState.UP_TO_DATE, upToDateDemo.heroState)
+  }
+
+  @Test
+  fun `okhttp github update repository parses releases runs and rate limits for v1_0_1`() = runBlocking {
+    val jsonMediaType = "application/json".toMediaType()
+    val nowMs = 1_795_834_400_000L
+
+    val successClient = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val path = chain.request().url.encodedPath
+        val body = when {
+          path.endsWith("/releases") -> """
+            [
+              {
+                "id": 99,
+                "tag_name": "v1.0.2",
+                "name": "QRStudio v1.0.2",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-11-27T18:00:00Z",
+                "html_url": "https://github.com/MEYYYNASH/AYRISQR/releases/tag/v1.0.2",
+                "body": "- Improved update checker",
+                "assets": [
+                  {"name": "app-debug.apk", "browser_download_url": "https://dl/app-debug.apk", "size": 12582912}
+                ]
+              },
+              {
+                "id": 98,
+                "tag_name": "v1.0.1",
+                "name": "QRStudio v1.0.1",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-11-26T18:00:00Z",
+                "html_url": "https://github.com/MEYYYNASH/AYRISQR/releases/tag/v1.0.1",
+                "body": "- Base build",
+                "assets": []
+              }
+            ]
+          """.trimIndent()
+          path.endsWith("/actions/runs") -> """
+            {
+              "workflow_runs": [
+                {
+                  "id": 501,
+                  "display_title": "Release v1.0.2",
+                  "name": "Build APK & Release",
+                  "run_number": 12,
+                  "head_branch": "main",
+                  "status": "completed",
+                  "conclusion": "success",
+                  "updated_at": "2026-11-27T17:55:00Z",
+                  "html_url": "https://github.com/MEYYYNASH/AYRISQR/actions/runs/501"
+                }
+              ]
+            }
+          """.trimIndent()
+          else -> "{}"
+        }
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .header("X-RateLimit-Remaining", "58")
+          .body(body.toResponseBody(jsonMediaType))
+          .build()
+      }
+      .build()
+
+    val repoHelper = GitHubUpdateRepository(client = successClient)
+    val sheetData = repoHelper.checkForUpdates(
+      installedVersion = UpdateConfig.CURRENT_VERSION,
+      repo = "MEYYYNASH/AYRISQR",
+      nowEpochMs = nowMs,
+    )
+    assertEquals(UpdateHeroState.UPDATE_AVAILABLE, sheetData.heroState)
+    assertEquals("v1.0.1", sheetData.installedVersion)
+    assertEquals("v1.0.2", sheetData.latestVersion)
+    assertEquals("https://dl/app-debug.apk", sheetData.latestDownloadUrl)
+    assertEquals(2, sheetData.releases.size)
+    assertTrue(sheetData.releases[1].isInstalled)
+    assertEquals(1, sheetData.workflowRuns.size)
+    assertEquals(1, sheetData.buildHealth.passedCount)
+    assertFalse(sheetData.actionsUnavailable)
+
+    val rateLimitClient = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val path = chain.request().url.encodedPath
+        if (path.endsWith("/releases")) {
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(403)
+            .message("Forbidden")
+            .header("X-RateLimit-Remaining", "0")
+            .header("X-RateLimit-Reset", ((nowMs / 1000L) + 600L).toString())
+            .body("""{"message":"API rate limit exceeded"}""".toResponseBody(jsonMediaType))
+            .build()
+        } else {
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(429)
+            .message("Too Many Requests")
+            .header("Retry-After", "120")
+            .body("{}".toResponseBody(jsonMediaType))
+            .build()
+        }
+      }
+      .build()
+
+    val rateLimitedRepo = GitHubUpdateRepository(client = rateLimitClient)
+    val rateLimitedReleases = rateLimitedRepo.fetchReleases("MEYYYNASH/AYRISQR", nowEpochMs = nowMs)
+    assertTrue(rateLimitedReleases is GitHubApiResult.RateLimited)
+    val limitedSheet = rateLimitedRepo.checkForUpdates("1.0.1", "MEYYYNASH/AYRISQR", nowMs)
+    assertEquals(UpdateHeroState.ERROR, limitedSheet.heroState)
+    assertTrue(limitedSheet.statusMessage.contains("rate limit", ignoreCase = true))
+
+    val retryRuns = rateLimitedRepo.fetchWorkflowRuns("MEYYYNASH/AYRISQR", nowEpochMs = nowMs)
+    assertTrue(retryRuns is GitHubApiResult.RateLimited)
+    assertTrue((retryRuns as GitHubApiResult.RateLimited).message.contains("2m"))
   }
 }
