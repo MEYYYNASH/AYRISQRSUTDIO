@@ -26,14 +26,19 @@ jobs:
       - name: Resolve release version
         id: version
         run: |
+          VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          CODE=$(grep -oE 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n 1 | sed -E 's/.*=\s*([0-9]+).*/\1/')
+          APP_ID=$(grep -oE 'applicationId\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${{ github.ref_name }}"
           else
-            VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
-            TAG="v${VER:-1.1.1}"
+            TAG="v${VER:-1.1.2}"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Resolved release tag: $TAG"
+          echo "version_name=${VER:-1.1.2}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${CODE:-6}" >> "$GITHUB_OUTPUT"
+          echo "app_id=${APP_ID:-com.aistudio.qrstudio.kxmqvr}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $TAG (versionCode=${CODE:-6}, appId=${APP_ID:-com.aistudio.qrstudio.kxmqvr})"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -41,22 +46,18 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Restore or generate debug keystore
+      - name: Restore deterministic debug keystore
         run: |
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore || rm -f debug.keystore
+          if [ ! -f debug.keystore.base64 ]; then
+            echo "::error::debug.keystore.base64 is missing! Refusing to generate a random signing key that would cause Android package conflict errors."
+            exit 1
           fi
+          tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           if [ ! -s debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            echo "::error::Failed to decode debug.keystore.base64 into debug.keystore."
+            exit 1
           fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "Alias name:|SHA1:|SHA256:"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -69,7 +70,8 @@ jobs:
       - name: Run Unit Tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
-      - name: Build Debug & Release APKs
+      - name: Build & Verify Signed APK
+        id: build_apk
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -77,30 +79,40 @@ jobs:
         run: |
           rm -rf release-assets
           mkdir -p release-assets
+          APK_NAME="QRStudio-${{ steps.version.outputs.tag }}.apk"
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             export KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks"
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_PATH"
             ./gradlew :app:assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk release-assets/app-release.apk
+            cp app/build/outputs/apk/release/app-release.apk "release-assets/${APK_NAME}"
+            SIGN_TRACK="release-keystore"
           else
-            echo "Release signing secrets not configured; building debug APK for release channel."
+            echo "Release signing secrets not configured; building with deterministic project debug.keystore so updates match AI Studio builds."
             ./gradlew :app:assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk release-assets/app-release.apk
+            cp app/build/outputs/apk/debug/app-debug.apk "release-assets/${APK_NAME}"
+            SIGN_TRACK="project-debug-keystore"
           fi
+
+          CERT_SHA256=$(keytool -printcert -jarfile "release-assets/${APK_NAME}" | grep -m1 "SHA256:" | sed -E 's/.*SHA256:\s*//' || echo "unknown")
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sign_track=${SIGN_TRACK}" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "Built ${APK_NAME} (${SIGN_TRACK}) SHA-256 cert: ${CERT_SHA256}"
 
       - name: Generate SHA-256 Checksums
         run: |
           cd release-assets
-          sha256sum app-release.apk > app-release.apk.sha256
-          ls -la
+          APK_NAME="${{ steps.build_apk.outputs.apk_name }}"
+          sha256sum "${APK_NAME}" > "${APK_NAME}.sha256"
+          ls -lh
 
       - name: Upload APK & Checksum artifacts
         uses: actions/upload-artifact@v4
         with:
           name: QRStudio-${{ steps.version.outputs.tag }}-artifacts
           path: |
-            release-assets/app-release.apk
-            release-assets/app-release.apk.sha256
+            release-assets/${{ steps.build_apk.outputs.apk_name }}
+            release-assets/${{ steps.build_apk.outputs.apk_name }}.sha256
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -108,11 +120,21 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: QRStudio ${{ steps.version.outputs.tag }}
+          body: |
+            ### QRStudio ${{ steps.version.outputs.tag }}
+            - **Package ID:** `${{ steps.version.outputs.app_id }}`
+            - **Version Code:** `${{ steps.version.outputs.version_code }}`
+            - **Signing Track:** `${{ steps.build_apk.outputs.sign_track }}`
+            - **Signing Cert SHA-256:** `${{ steps.build_apk.outputs.cert_sha256 }}`
+            - **Asset:** `${{ steps.build_apk.outputs.apk_name }}`
+
+            > If Android reports a package conflict when updating from an older build signed with a different key, uninstall the previous build once and install `${{ steps.build_apk.outputs.apk_name }}`. All future releases signed with the same keystore will update in-place cleanly.
           generate_release_notes: true
           fail_on_unmatched_files: true
+          make_latest: ${{ !contains(steps.version.outputs.tag, 'beta') && !contains(steps.version.outputs.tag, 'rc') && !contains(steps.version.outputs.tag, 'alpha') }}
           files: |
-            release-assets/app-release.apk
-            release-assets/app-release.apk.sha256
+            release-assets/${{ steps.build_apk.outputs.apk_name }}
+            release-assets/${{ steps.build_apk.outputs.apk_name }}.sha256
           draft: false
           prerelease: ${{ contains(steps.version.outputs.tag, 'beta') || contains(steps.version.outputs.tag, 'rc') || contains(steps.version.outputs.tag, 'alpha') }}
         env:

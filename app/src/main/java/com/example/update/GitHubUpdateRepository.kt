@@ -130,15 +130,10 @@ class GitHubUpdateRepository(
           is GitHubApiResult.RateLimited -> releasesResult.message to false
           is GitHubApiResult.HttpError -> when (releasesResult.statusCode) {
             404 -> {
-              val hint = if (cleanToken.isEmpty()) {
-                "Could not access $cleanRepo (HTTP 404). If the repository is private, tap Source to add a GitHub token or make it public."
-              } else {
-                "Could not find $cleanRepo (HTTP 404), or your GitHub token lacks Contents (read) permission."
-              }
-              hint to true
+              "Could not reach releases for $cleanRepo (HTTP 404). Make sure the repository is public and has releases enabled." to true
             }
             401, 403 -> {
-              "Authentication failed for $cleanRepo (HTTP ${releasesResult.statusCode}). Check your GitHub token in Source." to true
+              "Unable to access $cleanRepo (HTTP ${releasesResult.statusCode})." to true
             }
             else -> releasesResult.message to false
           }
@@ -178,6 +173,7 @@ class GitHubUpdateRepository(
         installedVersion = GitHubUpdateService.normalizeVersionDisplay(installedVersion),
         repoSlug = cleanRepo,
         latestVersion = latestRelease?.displayVersion,
+        latestReleaseTag = latestRelease?.tagName,
         latestDownloadUrl = latestRelease?.downloadUrl,
         latestApiAssetUrl = latestRelease?.apiAssetUrl,
         statusMessage = statusMsg,

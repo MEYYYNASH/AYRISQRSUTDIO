@@ -1,13 +1,19 @@
 package com.example.update
 
+import com.example.BuildConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
 object UpdateConfig {
-  const val CURRENT_VERSION = "1.1.1"
-  const val DEFAULT_REPO = "MEYYYNASH/AYRISQR"
+  val CURRENT_VERSION: String
+    get() = BuildConfig.VERSION_NAME
+  val CURRENT_VERSION_CODE: Int
+    get() = BuildConfig.VERSION_CODE
+  val APPLICATION_ID: String
+    get() = BuildConfig.APPLICATION_ID
+  const val DEFAULT_REPO = "MEYYYNASH/AYRISQRSUTDIO"
 }
 
 enum class UpdateHeroState {
@@ -77,6 +83,7 @@ data class UpdateSheetData(
   val installedVersion: String,
   val repoSlug: String = UpdateConfig.DEFAULT_REPO,
   val latestVersion: String? = null,
+  val latestReleaseTag: String? = null,
   val latestDownloadUrl: String? = null,
   val latestApiAssetUrl: String? = null,
   val statusMessage: String = "",

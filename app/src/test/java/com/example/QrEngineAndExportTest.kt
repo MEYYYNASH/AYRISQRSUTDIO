@@ -16,6 +16,9 @@ import com.example.qr.QrReadabilityChecker
 import com.example.ui.localization.EnglishStrings
 import com.example.ui.localization.KhmerStrings
 import com.example.ui.theme.QrThemes
+import com.example.update.ApkCompatibilityChecker
+import com.example.update.ApkCompatibilityResult
+import com.example.update.ApkPackageInfo
 import com.example.update.GitHubApiResult
 import com.example.update.GitHubUpdateRepository
 import com.example.update.GitHubUpdateService
@@ -178,10 +181,12 @@ class QrEngineAndExportTest {
 
   @Test
   fun `update service compares versions picks apk asset and parses github json`() {
-    assertEquals("1.1.1", UpdateConfig.CURRENT_VERSION)
-    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.1") > 0)
-    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.1", "1.1.1"))
-    assertTrue(GitHubUpdateService.compareVersions("1.1.0", "1.1.1") < 0)
+    assertEquals("1.1.2", UpdateConfig.CURRENT_VERSION)
+    assertEquals(6, UpdateConfig.CURRENT_VERSION_CODE)
+    assertEquals("MEYYYNASH/AYRISQRSUTDIO", UpdateConfig.DEFAULT_REPO)
+    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.2") > 0)
+    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.2", "1.1.2"))
+    assertTrue(GitHubUpdateService.compareVersions("1.1.1", "1.1.2") < 0)
 
     val (apkUrl, apkSize) = GitHubUpdateService.pickBestDownloadUrlAndSize(
       assets = listOf(
@@ -231,8 +236,8 @@ class QrEngineAndExportTest {
     assertTrue(GitHubUpdateService.compareVersions("1.1.0-beta.1", "1.1.0") < 0)
     assertTrue(GitHubUpdateService.compareVersions("1.1.0-beta.2", "1.1.0-beta.1") > 0)
     assertEquals(
-      "MEYYYNASH/AYRISQR",
-      GitHubUpdateRepository.normalizeRepoSlug("https://www.github.com/MEYYYNASH/AYRISQR/releases"),
+      "MEYYYNASH/AYRISQRSUTDIO",
+      GitHubUpdateRepository.normalizeRepoSlug("https://www.github.com/MEYYYNASH/AYRISQRSUTDIO/releases"),
     )
 
     val parsedReleases = GitHubUpdateService.parseReleasesJson(releasesJson, "1.0.1")
@@ -313,7 +318,7 @@ class QrEngineAndExportTest {
     val repoHelper = GitHubUpdateRepository(client = successClient)
     val sheetData = repoHelper.checkForUpdates(
       installedVersion = "1.0.1",
-      repo = "MEYYYNASH/AYRISQR",
+      repo = "MEYYYNASH/AYRISQRSUTDIO",
       nowEpochMs = nowMs,
     )
     assertEquals(UpdateHeroState.UPDATE_AVAILABLE, sheetData.heroState)
@@ -353,13 +358,13 @@ class QrEngineAndExportTest {
       .build()
 
     val rateLimitedRepo = GitHubUpdateRepository(client = rateLimitClient)
-    val rateLimitedReleases = rateLimitedRepo.fetchReleases("MEYYYNASH/AYRISQR", nowEpochMs = nowMs)
+    val rateLimitedReleases = rateLimitedRepo.fetchReleases("MEYYYNASH/AYRISQRSUTDIO", nowEpochMs = nowMs)
     assertTrue(rateLimitedReleases is GitHubApiResult.RateLimited)
-    val limitedSheet = rateLimitedRepo.checkForUpdates("1.0.1", "MEYYYNASH/AYRISQR", nowEpochMs = nowMs)
+    val limitedSheet = rateLimitedRepo.checkForUpdates("1.0.1", "MEYYYNASH/AYRISQRSUTDIO", nowEpochMs = nowMs)
     assertEquals(UpdateHeroState.ERROR, limitedSheet.heroState)
     assertTrue(limitedSheet.statusMessage.contains("rate limit", ignoreCase = true))
 
-    val retryRuns = rateLimitedRepo.fetchWorkflowRuns("MEYYYNASH/AYRISQR", nowEpochMs = nowMs)
+    val retryRuns = rateLimitedRepo.fetchWorkflowRuns("MEYYYNASH/AYRISQRSUTDIO", nowEpochMs = nowMs)
     assertTrue(retryRuns is GitHubApiResult.RateLimited)
     assertTrue((retryRuns as GitHubApiResult.RateLimited).message.contains("2m"))
 
@@ -379,22 +384,53 @@ class QrEngineAndExportTest {
 
     val privateRepoHelper = GitHubUpdateRepository(client = privateRepoClient)
     val notFoundSheet = privateRepoHelper.checkForUpdates(
-      installedVersion = "1.1.1",
-      repo = "MEYYYNASH/AYRISQR",
+      installedVersion = "1.1.2",
+      repo = "MEYYYNASH/AYRISQRSUTDIO",
       nowEpochMs = nowMs,
       githubToken = "",
     )
     assertEquals(UpdateHeroState.ERROR, notFoundSheet.heroState)
     assertTrue(notFoundSheet.isPrivateOrNotFoundError)
-    assertTrue(notFoundSheet.statusMessage.contains("MEYYYNASH/AYRISQR"))
+    assertTrue(notFoundSheet.statusMessage.contains("MEYYYNASH/AYRISQRSUTDIO"))
+    assertFalse(notFoundSheet.statusMessage.contains("Source", ignoreCase = true))
     assertEquals(null, capturedAuthHeader)
 
     privateRepoHelper.checkForUpdates(
-      installedVersion = "1.1.1",
-      repo = "MEYYYNASH/AYRISQR",
+      installedVersion = "1.1.2",
+      repo = "MEYYYNASH/AYRISQRSUTDIO",
       nowEpochMs = nowMs,
       githubToken = "ghp_test_token_123",
     )
     assertEquals("Bearer ghp_test_token_123", capturedAuthHeader)
+  }
+
+  @Test
+  fun `apk compatibility checker detects compatible upgrades signature mismatches package mismatches and downgrades`() {
+    val installed = ApkPackageInfo(
+      packageName = "com.aistudio.qrstudio.kxmqvr",
+      versionName = "1.1.1",
+      versionCode = 5L,
+      signingCertSha256 = "AA:BB:CC:DD:EE:FF:00:11:22:33",
+    )
+
+    val matchingUpgrade = installed.copy(versionName = "1.1.2", versionCode = 6L)
+    assertTrue(
+      ApkCompatibilityChecker.evaluateCompatibility(installed, matchingUpgrade) is ApkCompatibilityResult.Compatible,
+    )
+
+    val wrongSignature = matchingUpgrade.copy(signingCertSha256 = "99:88:77:66:55:44:33:22:11:00")
+    assertTrue(
+      ApkCompatibilityChecker.evaluateCompatibility(installed, wrongSignature) is ApkCompatibilityResult.SignatureMismatch,
+    )
+
+    val wrongPackage = matchingUpgrade.copy(packageName = "com.example.other")
+    assertTrue(
+      ApkCompatibilityChecker.evaluateCompatibility(installed, wrongPackage) is ApkCompatibilityResult.PackageNameMismatch,
+    )
+
+    val downgrade = installed.copy(versionName = "1.1.0", versionCode = 4L)
+    assertTrue(
+      ApkCompatibilityChecker.evaluateCompatibility(installed, downgrade) is ApkCompatibilityResult.VersionDowngrade,
+    )
   }
 }

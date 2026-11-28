@@ -416,7 +416,6 @@ fun QrStudioRoot(viewModel: MainViewModel) {
                       onClearCreated = viewModel::clearCreatedHistory,
                       onClearAllData = viewModel::clearAllLocalData,
                       onOpenUpdateSheet = viewModel::openUpdateSheet,
-                      onSetGithubSource = viewModel::setGithubSource,
                       onReplayOnboarding = viewModel::replayOnboarding,
                       onBack = viewModel::closeOverlay,
                     )
@@ -500,12 +499,9 @@ fun QrStudioRoot(viewModel: MainViewModel) {
       if (updateSheetState.isVisible) {
         UpdateBottomSheet(
           state = updateSheetState,
-          currentRepo = prefs.githubRepo,
-          currentToken = prefs.githubToken,
           onSelectTab = viewModel::selectUpdateTab,
           onToggleExpandRelease = viewModel::toggleExpandRelease,
           onRefresh = { viewModel.refreshUpdates(force = true) },
-          onSaveSource = viewModel::setGithubSource,
           onShowToast = { msg -> viewModel.showToast(msg) },
           onDismiss = viewModel::closeUpdateSheet,
         )

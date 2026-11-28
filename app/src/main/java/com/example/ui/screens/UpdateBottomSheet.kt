@@ -63,11 +63,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,8 +74,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -105,8 +101,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -117,6 +111,8 @@ import com.example.ui.theme.appStrings
 import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrPalette
+import com.example.update.ApkCompatibilityChecker
+import com.example.update.ApkCompatibilityResult
 import com.example.update.BuildHealthSummary
 import com.example.update.RunConclusionKind
 import com.example.update.UpdateConfig
@@ -125,18 +121,25 @@ import com.example.update.UpdateReleaseItem
 import com.example.update.UpdateSheetUiState
 import com.example.update.UpdateTab
 import com.example.update.WorkflowRunItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class PendingUpdateConflict(
+  val result: ApkCompatibilityResult,
+  val apkUri: Uri,
+  val fileName: String,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateBottomSheet(
   state: UpdateSheetUiState,
-  currentRepo: String = "",
-  currentToken: String = "",
   onSelectTab: (UpdateTab) -> Unit,
   onToggleExpandRelease: (String) -> Unit,
   onRefresh: () -> Unit,
-  onSaveSource: (repo: String, token: String) -> Unit = { _, _ -> },
   onShowToast: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
@@ -149,7 +152,7 @@ fun UpdateBottomSheet(
 
   val sheetSurfaceColor = if (palette.isDark) Color(0xFF101624) else palette.background
   val cardSurfaceColor = if (palette.isDark) Color(0xFF182032) else palette.card
-  var showSourceDialog by remember { mutableStateOf(false) }
+  var pendingConflict by remember { mutableStateOf<PendingUpdateConflict?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -167,7 +170,7 @@ fun UpdateBottomSheet(
         .navigationBarsPadding(),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      // Sticky top header: grab handle + "Updates" title + source config + round X button
+      // Sticky top header: grab handle + "Updates" title + round X button
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -188,56 +191,13 @@ fun UpdateBottomSheet(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = strings.updatesTitle,
-              color = palette.text,
-              fontSize = 22.sp,
-              fontWeight = FontWeight.ExtraBold,
-            )
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-              if (state.data.isAuthenticated) {
-                Icon(
-                  imageVector = Icons.Rounded.Lock,
-                  contentDescription = "Authenticated repository",
-                  tint = palette.accent,
-                  modifier = Modifier.size(12.dp),
-                )
-              }
-              Text(
-                text = state.data.repoSlug.ifBlank { UpdateConfig.DEFAULT_REPO },
-                color = palette.muted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          IconButton(
-            onClick = { showSourceDialog = true },
-            modifier = Modifier
-              .size(48.dp)
-              .testTag("update_sheet_source"),
-          ) {
-            Box(
-              modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(if (palette.isDark) Color(0xFF1E273A) else palette.line.copy(alpha = 0.7f)),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Tune,
-                contentDescription = "Configure update source",
-                tint = palette.accent,
-                modifier = Modifier.size(18.dp),
-              )
-            }
-          }
+          Text(
+            text = strings.updatesTitle,
+            color = palette.text,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.weight(1f),
+          )
           IconButton(
             onClick = onDismiss,
             modifier = Modifier
@@ -283,13 +243,13 @@ fun UpdateBottomSheet(
             downloadApkOrOpen(
               context = context,
               url = url,
+              releaseTag = state.data.latestReleaseTag ?: state.data.latestVersion.orEmpty(),
               apiAssetUrl = state.data.latestApiAssetUrl,
-              githubToken = currentToken,
               onShowToast = onShowToast,
+              onConflictDetected = { conflict -> pendingConflict = conflict },
             )
           },
           onCheckForUpdates = onRefresh,
-          onOpenSourceConfig = { showSourceDialog = true },
         )
 
         UpdateSegmentedTabs(
@@ -324,9 +284,10 @@ fun UpdateBottomSheet(
                 downloadApkOrOpen(
                   context = context,
                   url = rel.downloadUrl,
+                  releaseTag = rel.tagName,
                   apiAssetUrl = rel.apiAssetUrl,
-                  githubToken = currentToken,
                   onShowToast = onShowToast,
+                  onConflictDetected = { conflict -> pendingConflict = conflict },
                 )
               },
             )
@@ -348,107 +309,96 @@ fun UpdateBottomSheet(
     }
   }
 
-  if (showSourceDialog) {
-    UpdateSourceConfigDialog(
-      initialRepo = currentRepo,
-      initialToken = currentToken,
-      onSave = { repo, token ->
-        onSaveSource(repo, token)
-        showSourceDialog = false
+  pendingConflict?.let { conflict ->
+    UpdateConflictDialog(
+      conflict = conflict,
+      onUninstallCurrent = {
+        pendingConflict = null
+        val uninstallIntent = Intent(Intent.ACTION_DELETE, Uri.parse("package:${context.packageName}")).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+          context.startActivity(uninstallIntent)
+          onShowToast("After uninstalling, install ${conflict.fileName} from Downloads.")
+        }.onFailure {
+          onShowToast("Uninstall QRStudio first, then open ${conflict.fileName} in Downloads.")
+        }
       },
-      onDismiss = { showSourceDialog = false },
+      onInstallAnyway = {
+        val uri = conflict.apkUri
+        pendingConflict = null
+        launchApkInstaller(context.applicationContext, uri, onShowToast)
+      },
+      onDismiss = { pendingConflict = null },
     )
   }
 }
 
 @Composable
-private fun UpdateSourceConfigDialog(
-  initialRepo: String,
-  initialToken: String,
-  onSave: (repo: String, token: String) -> Unit,
+private fun UpdateConflictDialog(
+  conflict: PendingUpdateConflict,
+  onUninstallCurrent: () -> Unit,
+  onInstallAnyway: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   val palette = qrPalette
   val strings = appStrings
-  var repoText by remember(initialRepo) { mutableStateOf(initialRepo) }
-  var tokenText by remember(initialToken) { mutableStateOf(initialToken) }
-  var showToken by remember { mutableStateOf(false) }
+
+  val (title, details) = when (val res = conflict.result) {
+    is ApkCompatibilityResult.SignatureMismatch -> {
+      "Signing key mismatch" to
+        "The downloaded update (${res.candidate.versionName}) was signed with a different certificate than your installed build (${res.installed.versionName}).\n\n" +
+        "Installed key: ${res.installed.shortFingerprint()}\n" +
+        "Update key: ${res.candidate.shortFingerprint()}\n\n" +
+        "Android cannot overwrite an app signed with a different key. Uninstall this build once, then install ${conflict.fileName} from Downloads. Future updates from the same release track will install directly."
+    }
+    is ApkCompatibilityResult.PackageNameMismatch -> {
+      "Different package ID" to
+        "The downloaded APK (${res.candidate.packageName}) does not match the installed app (${res.installed.packageName}). It will install as a separate app rather than updating QRStudio."
+    }
+    is ApkCompatibilityResult.VersionDowngrade -> {
+      "Older build version" to
+        "The downloaded APK (v${res.candidate.versionName}, build ${res.candidate.versionCode}) is older than the currently installed build (v${res.installed.versionName}, build ${res.installed.versionCode}). Android blocks version downgrades unless the current build is uninstalled first."
+    }
+    else -> {
+      "Update package conflict" to
+        "Android may reject installing ${conflict.fileName} over the current build. Uninstall this build once, then open ${conflict.fileName} from Downloads."
+    }
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = palette.card,
     title = {
       Text(
-        text = "GitHub update source",
+        text = title,
         color = palette.text,
         fontWeight = FontWeight.Bold,
       )
     },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-          text = "Default repository is ${UpdateConfig.DEFAULT_REPO}. For private repositories, add a fine-grained GitHub token with Contents (Read-only) access.",
-          color = palette.muted,
-          fontSize = 13.sp,
-          lineHeight = 18.sp,
-        )
-        OutlinedTextField(
-          value = repoText,
-          onValueChange = { repoText = it },
-          singleLine = true,
-          label = { Text("Repository (owner/name)", fontSize = 12.sp) },
-          placeholder = { Text(UpdateConfig.DEFAULT_REPO, fontSize = 13.sp, color = palette.muted) },
-          colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = palette.accent,
-            unfocusedBorderColor = palette.line,
-            focusedTextColor = palette.text,
-            unfocusedTextColor = palette.text,
-          ),
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.fillMaxWidth().testTag("update_source_repo_input"),
-        )
-        OutlinedTextField(
-          value = tokenText,
-          onValueChange = { tokenText = it },
-          singleLine = true,
-          label = { Text("GitHub token (optional)", fontSize = 12.sp) },
-          placeholder = { Text("github_pat_... or ghp_...", fontSize = 13.sp, color = palette.muted) },
-          visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
-          trailingIcon = {
-            TextButton(onClick = { showToken = !showToken }) {
-              Text(
-                text = if (showToken) strings.hide else strings.show,
-                color = palette.accent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-              )
-            }
-          },
-          colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = palette.accent,
-            unfocusedBorderColor = palette.line,
-            focusedTextColor = palette.text,
-            unfocusedTextColor = palette.text,
-          ),
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.fillMaxWidth().testTag("update_source_token_input"),
-        )
-      }
+      Text(
+        text = details,
+        color = palette.muted,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
+      )
     },
     confirmButton = {
       TextButton(
-        onClick = { onSave(repoText, tokenText) },
-        modifier = Modifier.testTag("update_source_save_btn"),
+        onClick = onUninstallCurrent,
+        modifier = Modifier.testTag("update_conflict_uninstall_btn"),
       ) {
-        Text("Save & check", color = palette.accent, fontWeight = FontWeight.Bold)
+        Text("Uninstall current", color = palette.danger, fontWeight = FontWeight.Bold)
       }
     },
     dismissButton = {
       Row {
-        if (repoText.isNotBlank() || tokenText.isNotBlank()) {
-          TextButton(onClick = { onSave("", "") }) {
-            Text("Reset", color = palette.danger, fontWeight = FontWeight.SemiBold)
-          }
+        TextButton(
+          onClick = onInstallAnyway,
+          modifier = Modifier.testTag("update_conflict_install_anyway_btn"),
+        ) {
+          Text("Install anyway", color = palette.accent, fontWeight = FontWeight.SemiBold)
         }
         TextButton(onClick = onDismiss) {
           Text(strings.cancel, color = palette.muted)
@@ -464,7 +414,6 @@ private fun UpdateHeroCard(
   reducedMotion: Boolean,
   onDownloadLatest: () -> Unit,
   onCheckForUpdates: () -> Unit,
-  onOpenSourceConfig: () -> Unit,
 ) {
   val data = state.data
   val palette = qrPalette
@@ -721,36 +670,6 @@ private fun UpdateHeroCard(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        if (data.heroState == UpdateHeroState.ERROR && data.isPrivateOrNotFoundError) {
-          Button(
-            onClick = onOpenSourceConfig,
-            colors = ButtonDefaults.buttonColors(
-              containerColor = Color.White.copy(alpha = 0.22f),
-              contentColor = Color.White,
-            ),
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-            modifier = Modifier
-              .weight(1f)
-              .minimumInteractiveComponentSize()
-              .testTag("update_configure_source_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Tune,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-              text = "Source",
-              fontSize = 13.5.sp,
-              fontWeight = FontWeight.Bold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-
         if (data.heroState == UpdateHeroState.UPDATE_AVAILABLE) {
           Button(
             onClick = onDownloadLatest,
@@ -1513,15 +1432,33 @@ private fun openExternalUrl(context: Context, url: String) {
   runCatching { context.startActivity(intent) }
 }
 
+private fun launchApkInstaller(
+  appContext: Context,
+  uri: Uri,
+  onShowToast: (String) -> Unit,
+) {
+  runCatching {
+    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, "application/vnd.android.package-archive")
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    appContext.startActivity(installIntent)
+    onShowToast("Opening Package Installer...")
+  }.onFailure {
+    onShowToast("Download complete. Open the APK in Downloads.")
+  }
+}
+
 private fun downloadApkOrOpen(
   context: Context,
   url: String,
+  releaseTag: String = "",
   apiAssetUrl: String? = null,
-  githubToken: String = "",
   onShowToast: (String) -> Unit,
+  onConflictDetected: (PendingUpdateConflict) -> Unit,
 ) {
   if (url.isBlank()) return
-  val cleanToken = githubToken.trim()
   val isDirectAsset = url.endsWith(".apk", ignoreCase = true) ||
     url.contains("/releases/download/", ignoreCase = true) ||
     !apiAssetUrl.isNullOrBlank()
@@ -1531,49 +1468,66 @@ private fun downloadApkOrOpen(
     return
   }
 
-  val effectiveUrl = if (cleanToken.isNotEmpty() && !apiAssetUrl.isNullOrBlank()) {
-    apiAssetUrl
-  } else {
-    url
-  }
+  val safeTag = releaseTag.trim()
+    .replace(Regex("[^A-Za-z0-9._-]"), "")
+    .ifBlank { "update" }
+  val fileName = "QRStudio-$safeTag.apk"
 
   try {
-    val request = DownloadManager.Request(Uri.parse(effectiveUrl)).apply {
-      setTitle("QRStudio Release APK")
-      setDescription("Downloading update in-app...")
+    val request = DownloadManager.Request(Uri.parse(url)).apply {
+      setTitle("QRStudio $safeTag")
+      setDescription("Downloading update package...")
       setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-      setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "qrstudio-release.apk")
+      setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
       setAllowedOverMetered(true)
       setAllowedOverRoaming(true)
-      if (cleanToken.isNotEmpty() && !apiAssetUrl.isNullOrBlank()) {
-        addRequestHeader("Authorization", "Bearer $cleanToken")
-        addRequestHeader("Accept", "application/octet-stream")
-      }
     }
     val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     val downloadId = dm.enqueue(request)
-    onShowToast("Downloading update... Installer will open upon completion.")
+    onShowToast("Downloading $fileName...")
 
     val appContext = context.applicationContext
     val receiver = object : BroadcastReceiver() {
       override fun onReceive(ctx: Context, intent: Intent) {
         val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
-        if (id == downloadId) {
-          try {
-            val uri = dm.getUriForDownloadedFile(downloadId)
-            if (uri != null) {
-              val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-              }
-              ctx.startActivity(installIntent)
-              onShowToast("Opening Package Installer...")
+        if (id != downloadId) return
+        runCatching { appContext.unregisterReceiver(this) }
+
+        val status = runCatching {
+          dm.query(DownloadManager.Query().setFilterById(downloadId))?.use { cursor ->
+            if (cursor.moveToFirst()) {
+              cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            } else {
+              DownloadManager.STATUS_FAILED
             }
-          } catch (e: Exception) {
-            onShowToast("Download complete. Check Downloads folder.")
+          } ?: DownloadManager.STATUS_FAILED
+        }.getOrDefault(DownloadManager.STATUS_FAILED)
+
+        if (status != DownloadManager.STATUS_SUCCESSFUL) {
+          onShowToast("Download failed. Please try again.")
+          return
+        }
+
+        val uri = dm.getUriForDownloadedFile(downloadId)
+        if (uri == null) {
+          onShowToast("Download complete. Open $fileName in Downloads.")
+          return
+        }
+
+        CoroutineScope(Dispatchers.IO).launch {
+          val compat = ApkCompatibilityChecker.inspectDownloadedApk(appContext, uri)
+          withContext(Dispatchers.Main) {
+            when (compat) {
+              is ApkCompatibilityResult.Compatible,
+              is ApkCompatibilityResult.Unverified,
+              -> launchApkInstaller(appContext, uri, onShowToast)
+
+              is ApkCompatibilityResult.SignatureMismatch,
+              is ApkCompatibilityResult.PackageNameMismatch,
+              is ApkCompatibilityResult.VersionDowngrade,
+              -> onConflictDetected(PendingUpdateConflict(compat, uri, fileName))
+            }
           }
-          runCatching { appContext.unregisterReceiver(this) }
         }
       }
     }
