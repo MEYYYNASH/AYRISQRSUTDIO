@@ -173,6 +173,7 @@ fun QrStudioRoot(viewModel: MainViewModel) {
               collections = collections,
               language = prefs.language,
               updateAvailable = updateSheetState.updateAvailable,
+              onOpenUpdates = viewModel::openUpdateSheet,
               onOpenThemePicker = { viewModel.setThemeSheetVisible(true) },
               onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
               onNavigateCreate = { type -> viewModel.startNewQr(type) },
@@ -419,6 +420,7 @@ fun QrStudioRoot(viewModel: MainViewModel) {
           onSelectTab = viewModel::selectUpdateTab,
           onToggleExpandRelease = viewModel::toggleExpandRelease,
           onRefresh = { viewModel.refreshUpdates() },
+          onShowToast = { msg -> viewModel.showToast(msg) },
           onDismiss = viewModel::closeUpdateSheet,
         )
       }

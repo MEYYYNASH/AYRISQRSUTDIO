@@ -188,10 +188,10 @@ object GitHubUpdateService {
             else -> UpdateHeroState.UP_TO_DATE
           }
           val statusMsg = when {
-            hasUpdate && latestRelease != null ->
-              "Version ${latestRelease.displayVersion.removePrefix("v")} is ready to install."
             latestRelease == null ->
               "No published releases yet."
+            hasUpdate ->
+              "Version ${latestRelease.displayVersion.removePrefix("v")} is ready to install."
             else ->
               "You're up to date."
           }

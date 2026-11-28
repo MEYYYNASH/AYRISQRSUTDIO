@@ -90,6 +90,7 @@ fun SettingsScreen(
 
   var showLicensesDialog by remember { mutableStateOf(false) }
   var showClearAllConfirm by remember { mutableStateOf(false) }
+  var showRepoDialog by remember { mutableStateOf(false) }
   var repoInput by remember(preferences.githubRepo) { mutableStateOf(preferences.githubRepo) }
 
   Column(
@@ -292,56 +293,40 @@ fun SettingsScreen(
           Spacer(Modifier.height(4.dp))
           Text(
             text = if (preferences.githubRepo.isBlank()) {
-              "Preview releases and CI build health in Demo Mode, or enter an owner/repo below."
+              "Check releases, changelog notes, and build status."
             } else {
-              "Checking releases and Actions from ${preferences.githubRepo}"
+              "Source: ${preferences.githubRepo}"
             },
             color = palette.muted,
             fontSize = 12.5.sp,
           )
-          Spacer(Modifier.height(10.dp))
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            OutlinedTextField(
-              value = repoInput,
-              onValueChange = { repoInput = it },
-              singleLine = true,
-              placeholder = { Text("owner/repo (optional)", fontSize = 13.sp, color = palette.muted) },
-              colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = palette.accent,
-                unfocusedBorderColor = palette.line,
-                focusedTextColor = palette.text,
-                unfocusedTextColor = palette.text,
-              ),
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier.weight(1f).testTag("settings_github_repo_input"),
-            )
-            Box(
-              modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(palette.background)
-                .clickable { onSetGithubRepo(repoInput) }
-                .padding(horizontal = 14.dp, vertical = 14.dp)
-                .testTag("settings_save_repo_button"),
-            ) {
-              Text("Save", color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            }
-          }
           Spacer(Modifier.height(12.dp))
           Row(
-            modifier = Modifier
-              .clip(CircleShape)
-              .background(palette.accent)
-              .qrPressFeedback(onOpenUpdateSheet)
-              .padding(horizontal = 18.dp, vertical = 11.dp)
-              .testTag("settings_check_updates_button"),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Check for updates", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            Row(
+              modifier = Modifier
+                .clip(CircleShape)
+                .background(palette.accent)
+                .qrPressFeedback(onOpenUpdateSheet)
+                .padding(horizontal = 18.dp, vertical = 11.dp)
+                .testTag("settings_check_updates_button"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(8.dp))
+              Text(strings.checkForUpdates, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            }
+            TextButton(
+              onClick = {
+                repoInput = preferences.githubRepo
+                showRepoDialog = true
+              },
+              modifier = Modifier.testTag("settings_configure_source_button"),
+            ) {
+              Text("Source", color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
           }
         }
       }
@@ -383,6 +368,49 @@ fun SettingsScreen(
       },
       confirmButton = {
         TextButton(onClick = { showLicensesDialog = false }) { Text("Close", color = palette.accent) }
+      },
+    )
+  }
+
+  if (showRepoDialog) {
+    AlertDialog(
+      onDismissRequest = { showRepoDialog = false },
+      containerColor = palette.card,
+      title = { Text("Update repository", color = palette.text, fontWeight = FontWeight.Bold) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Enter a public GitHub repository (owner/name) or leave blank for built-in Demo Mode.",
+            color = palette.muted,
+            fontSize = 13.sp,
+          )
+          OutlinedTextField(
+            value = repoInput,
+            onValueChange = { repoInput = it },
+            singleLine = true,
+            placeholder = { Text("owner/repo", fontSize = 13.sp, color = palette.muted) },
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = palette.accent,
+              unfocusedBorderColor = palette.line,
+              focusedTextColor = palette.text,
+              unfocusedTextColor = palette.text,
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().testTag("settings_github_repo_input"),
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onSetGithubRepo(repoInput)
+            showRepoDialog = false
+          },
+          modifier = Modifier.testTag("settings_save_repo_button"),
+        ) { Text("Save", color = palette.accent, fontWeight = FontWeight.Bold) }
+      },
+      dismissButton = {
+        TextButton(onClick = { showRepoDialog = false }) { Text(strings.cancel, color = palette.muted) }
       },
     )
   }

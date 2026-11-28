@@ -97,6 +97,8 @@ interface AppStrings {
   val about: String
   val updateChecker: String
   val updateUnavailable: String
+  val checkForUpdates: String
+  val updatesTitle: String
   val chooseTheme: String
   val offlinePrivacyNote: String
 }
@@ -187,6 +189,8 @@ object EnglishStrings : AppStrings {
   override val about = "About"
   override val updateChecker = "Update checker"
   override val updateUnavailable = "Update checking is unavailable because no update server is configured."
+  override val checkForUpdates = "Check for updates"
+  override val updatesTitle = "Updates"
   override val chooseTheme = "Choose theme"
   override val offlinePrivacyNote = "All QR generation, scanning, and history stay 100% offline on your device. No account or cloud upload is ever used."
 }
@@ -277,6 +281,8 @@ object KhmerStrings : AppStrings {
   override val about = "អំពីកម្មវិធី"
   override val updateChecker = "ពិនិត្យកំណែថ្មី"
   override val updateUnavailable = "ការពិនិត្យកំណែថ្មីមិនអាចប្រើបានទេ ព្រោះមិនមានម៉ាស៊ីនមេបច្ចុប្បន្នភាព។"
+  override val checkForUpdates = "ពិនិត្យកំណែថ្មី"
+  override val updatesTitle = "ការអាប់ដេត"
   override val chooseTheme = "ជ្រើសរើសផ្ទៃពណ៌"
   override val offlinePrivacyNote = "ការបង្កើត ស្កេន និងប្រវត្តិទាំងអស់ដំណើរការក្រៅបណ្តាញ ១០០% លើឧបករណ៍របស់អ្នក។ គ្មានគណនី ឬការផ្ទុកឡើងពពកឡើយ។"
 }

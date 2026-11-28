@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -92,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.SpringEasing
+import com.example.ui.theme.appStrings
 import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrPalette
@@ -111,12 +114,15 @@ fun UpdateBottomSheet(
   onSelectTab: (UpdateTab) -> Unit,
   onToggleExpandRelease: (String) -> Unit,
   onRefresh: () -> Unit,
+  onShowToast: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val palette = qrPalette
+  val strings = appStrings
   val reducedMotion = isReducedMotion
   val context = LocalContext.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val scrollState = rememberScrollState()
 
   val sheetSurfaceColor = if (palette.isDark) Color(0xFF101624) else palette.background
   val cardSurfaceColor = if (palette.isDark) Color(0xFF182032) else palette.card
@@ -132,8 +138,10 @@ fun UpdateBottomSheet(
   ) {
     Column(
       modifier = Modifier
+        .widthIn(max = 520.dp)
         .fillMaxWidth()
         .navigationBarsPadding(),
+      horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       // Sticky top header: grab handle + "Updates" title + round X button
       Column(
@@ -157,7 +165,7 @@ fun UpdateBottomSheet(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = "Updates",
+            text = strings.updatesTitle,
             color = palette.text,
             fontSize = 22.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -185,22 +193,29 @@ fun UpdateBottomSheet(
             }
           }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
+      }
+
+      if (scrollState.value > 4) {
+        HorizontalDivider(color = palette.line.copy(alpha = 0.6f), thickness = 1.dp)
       }
 
       // Scrollable body below sticky header
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 18.dp, vertical = 4.dp),
+          .verticalScroll(scrollState)
+          .padding(horizontal = 18.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         UpdateHeroCard(
           state = state,
           reducedMotion = reducedMotion,
           onDownloadLatest = {
-            state.data.latestDownloadUrl?.let { openExternalUrl(context, it) }
+            state.data.latestDownloadUrl?.let { url ->
+              openExternalUrl(context, url)
+              onShowToast("Opening download...")
+            }
           },
           onCheckForUpdates = onRefresh,
         )
@@ -220,7 +235,10 @@ fun UpdateBottomSheet(
             cardColor = cardSurfaceColor,
             reducedMotion = reducedMotion,
             onToggleExpand = onToggleExpandRelease,
-            onDownloadUrl = { url -> openExternalUrl(context, url) },
+            onDownloadUrl = { url ->
+              openExternalUrl(context, url)
+              onShowToast("Opening download...")
+            },
           )
         } else {
           ActionsTabContent(
@@ -584,7 +602,7 @@ private fun UpdateSegmentedTabs(
       modifier = Modifier
         .offset(x = indicatorOffset)
         .width(tabWidth)
-        .height(42.dp)
+        .height(48.dp)
         .clip(RoundedCornerShape(12.dp))
         .background(pillColor),
     )
@@ -598,7 +616,7 @@ private fun UpdateSegmentedTabs(
         Row(
           modifier = Modifier
             .weight(1f)
-            .height(42.dp)
+            .height(48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable { onSelectTab(tab) }
             .testTag("update_tab_${tab.name.lowercase()}"),

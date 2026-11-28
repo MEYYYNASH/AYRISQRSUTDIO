@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -98,6 +99,7 @@ fun HomeScreen(
   collections: List<CollectionWithItems>,
   language: AppLanguage,
   updateAvailable: Boolean = false,
+  onOpenUpdates: () -> Unit = {},
   onOpenThemePicker: () -> Unit,
   onOpenSettings: () -> Unit,
   onNavigateCreate: (QrType) -> Unit,
@@ -170,6 +172,37 @@ fun HomeScreen(
           fontWeight = FontWeight.ExtraBold,
           modifier = Modifier.weight(1f),
         )
+        Box {
+          Surface(
+            shape = CircleShape,
+            color = palette.card,
+            border = qrCardBorder(),
+            modifier = Modifier
+              .size(40.dp)
+              .qrCardElevation(CircleShape, 6.dp)
+              .qrPressFeedback(onOpenUpdates)
+              .testTag("home_updates_button"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = strings.updatesTitle,
+                tint = palette.accent,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+          if (updateAvailable) {
+            Box(
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(palette.accent),
+            )
+          }
+        }
+        Spacer(Modifier.width(8.dp))
         Surface(
           shape = CircleShape,
           color = palette.card,
@@ -190,33 +223,22 @@ fun HomeScreen(
           }
         }
         Spacer(Modifier.width(8.dp))
-        Box {
-          Surface(
-            shape = CircleShape,
-            color = palette.card,
-            border = qrCardBorder(),
-            modifier = Modifier
-              .size(40.dp)
-              .qrCardElevation(CircleShape, 6.dp)
-              .qrPressFeedback(onOpenSettings)
-              .testTag("home_settings_button"),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = strings.settings,
-                tint = palette.text,
-                modifier = Modifier.size(20.dp),
-              )
-            }
-          }
-          if (updateAvailable) {
-            Box(
-              modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(palette.accent),
+        Surface(
+          shape = CircleShape,
+          color = palette.card,
+          border = qrCardBorder(),
+          modifier = Modifier
+            .size(40.dp)
+            .qrCardElevation(CircleShape, 6.dp)
+            .qrPressFeedback(onOpenSettings)
+            .testTag("home_settings_button"),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.Settings,
+              contentDescription = strings.settings,
+              tint = palette.text,
+              modifier = Modifier.size(20.dp),
             )
           }
         }

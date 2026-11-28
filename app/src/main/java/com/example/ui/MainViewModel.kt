@@ -237,6 +237,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       val initialPrefs = repository.preferencesRepository.preferences.first()
       if (initialPrefs.githubRepo.isNotBlank()) {
         refreshUpdates(repoOverride = initialPrefs.githubRepo)
+      } else {
+        val demo = GitHubUpdateService.buildDemoData(UpdateConfig.CURRENT_VERSION)
+        _updateSheetState.update {
+          it.copy(updateAvailable = demo.heroState == UpdateHeroState.UPDATE_AVAILABLE)
+        }
       }
     }
   }
