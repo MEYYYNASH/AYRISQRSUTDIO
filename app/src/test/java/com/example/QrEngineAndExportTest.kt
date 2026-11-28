@@ -452,6 +452,15 @@ class QrEngineAndExportTest {
     val picked = GitHubUpdateService.pickBestAsset(mixedAssets, preferDebug = true, preferredTag = "v1.1.4")
     assertEquals("QRStudio-v1.1.4.apk", picked?.name)
 
+    val ayrisAssets = listOf(
+      ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
+      ReleaseAsset("AYRISQRSUTDIO-v1.1.4.apk", "https://dl/AYRISQRSUTDIO-v1.1.4.apk", 40_000_000L),
+      ReleaseAsset("AYRISQRSUTDIO-v1.1.4.apk.sha256", "https://dl/AYRISQRSUTDIO-v1.1.4.apk.sha256", 92L),
+      ReleaseAsset("output-metadata.json", "https://dl/output-metadata.json", 400L),
+      ReleaseAsset("version.json", "https://dl/version.json", 512L),
+    )
+    assertEquals("AYRISQRSUTDIO-v1.1.4.apk", GitHubUpdateService.pickBestAsset(ayrisAssets, preferredTag = "v1.1.4")?.name)
+
     val legacyAssets = listOf(
       ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
       ReleaseAsset("app-debug.apk", "https://dl/app-debug.apk", 42_000_000L),

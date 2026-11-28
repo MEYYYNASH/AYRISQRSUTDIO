@@ -18,6 +18,7 @@ android {
     targetSdk = 36
     versionCode = 8
     versionName = "1.1.4"
+    buildConfigField("String", "RELEASE_DATE", "\"2026-11-28\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

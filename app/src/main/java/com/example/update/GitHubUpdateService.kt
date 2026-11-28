@@ -212,13 +212,19 @@ object GitHubUpdateService {
     }
     val cleanTag = preferredTag.trim()
     if (cleanTag.isNotEmpty()) {
+      val normTag = normalizeVersionDisplay(cleanTag)
       val exactTagged = apks.firstOrNull {
-        it.name.equals("QRStudio-$cleanTag.apk", ignoreCase = true) ||
-          it.name.equals("QRStudio-${normalizeVersionDisplay(cleanTag)}.apk", ignoreCase = true)
+        it.name.equals("AYRISQRSUTDIO-$cleanTag.apk", ignoreCase = true) ||
+          it.name.equals("AYRISQRSUTDIO-$normTag.apk", ignoreCase = true) ||
+          it.name.equals("QRStudio-$cleanTag.apk", ignoreCase = true) ||
+          it.name.equals("QRStudio-$normTag.apk", ignoreCase = true)
       }
       if (exactTagged != null) return exactTagged
     }
-    val brandedApk = apks.firstOrNull { it.name.startsWith("QRStudio-", ignoreCase = true) }
+    val brandedApk = apks.firstOrNull {
+      it.name.startsWith("AYRISQRSUTDIO-", ignoreCase = true) ||
+        it.name.startsWith("QRStudio-", ignoreCase = true)
+    }
     if (brandedApk != null) return brandedApk
     if (preferDebug) {
       val debugApk = apks.firstOrNull { it.name.contains("debug", ignoreCase = true) }
