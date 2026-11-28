@@ -155,7 +155,7 @@ object GitHubUpdateService {
       val isLatest = index == 0
       val isInst = compareVersions(tag, installedVersion) == 0
       val sizeBytes = when (index) {
-        0 -> 18_769_510L // 17.9 MB
+        0 -> 46_745_234L // 44.58 MB
         1 -> 17_825_792L // 17.0 MB
         else -> 16_986_931L // 16.2 MB
       }
@@ -169,8 +169,8 @@ object GitHubUpdateService {
         isLatest = isLatest,
         isInstalled = isInst,
         isPreRelease = false,
-        downloadUrl = "https://github.com/qrstudio/qrstudio/releases/download/$tag/qrstudio-$tag-release.apk",
-        downloadSizeLabel = formatSizeMb(sizeBytes),
+        downloadUrl = "https://github.com/MEYYYNASH/AYRISQR/releases/download/$tag/app-release.apk",
+        downloadSizeLabel = if (tag == "v1.0.2") "44.58 MB" else formatSizeMb(sizeBytes),
       )
     }
 
@@ -380,7 +380,7 @@ object GitHubUpdateService {
         isInstalled = compareVersions("v1.0.2", installedVersion) == 0,
         isPreRelease = false,
         downloadUrl = "https://github.com/MEYYYNASH/AYRISQR/releases/download/v1.0.2/app-release.apk",
-        downloadSizeLabel = "17.9 MB",
+        downloadSizeLabel = "44.58 MB",
       ))
     }
 
