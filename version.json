@@ -2,10 +2,10 @@
   "versionName": "1.1.5",
   "versionCode": 9,
   "releaseDate": "2026-11-28",
-  "releaseTimestampMs": 1795822937000,
+  "releaseTimestampMs": 1795909675970,
   "apkUrl": "https://github.com/MEYYYNASH/AYRISQRSUTDIO/releases/download/v1.1.5/AYRISQRSUTDIO-v1.1.5.apk",
-  "sha256": "",
+  "sha256": "e9cf474f2454a251e1b5a7c1fa4b25f443ceb9d225bfed91da7a8c43ee05f8a3",
   "mandatory": false,
-  "notes": "Release v1.1.5: Fixed lookahead layout crash, eliminated full-screen scroll recomposition storms and heavy per-item/120Hz animations, and moved all QR encoding & preview rendering off the main thread for smooth 60–120fps performance.",
+  "notes": "- perf: optimize performance and remove excess animations\n- chore: rebrand project to AYRISQRSUTDIO",
   "releasePageUrl": "https://github.com/MEYYYNASH/AYRISQRSUTDIO/releases/tag/v1.1.5"
 }
