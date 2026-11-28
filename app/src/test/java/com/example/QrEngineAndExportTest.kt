@@ -178,10 +178,10 @@ class QrEngineAndExportTest {
 
   @Test
   fun `update service compares versions picks apk asset and parses github json`() {
-    assertEquals("1.1.0", UpdateConfig.CURRENT_VERSION)
-    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.0") > 0)
-    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.0", "1.1.0"))
-    assertTrue(GitHubUpdateService.compareVersions("1.0.1", "1.1.0") < 0)
+    assertEquals("1.1.1", UpdateConfig.CURRENT_VERSION)
+    assertTrue(GitHubUpdateService.compareVersions("v1.2.0", "1.1.1") > 0)
+    assertEquals(0, GitHubUpdateService.compareVersions("v1.1.1", "1.1.1"))
+    assertTrue(GitHubUpdateService.compareVersions("1.1.0", "1.1.1") < 0)
 
     val (apkUrl, apkSize) = GitHubUpdateService.pickBestDownloadUrlAndSize(
       assets = listOf(

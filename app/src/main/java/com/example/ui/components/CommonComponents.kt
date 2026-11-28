@@ -2,7 +2,9 @@ package com.example.ui.components
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,9 +46,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +59,7 @@ import com.example.qr.ReadabilityReport
 import com.example.qr.ReadabilityStatus
 import com.example.ui.ToastBanner
 import com.example.ui.localization.AppLanguage
+import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.QrThemeId
 import com.example.ui.theme.QrThemePalette
 import com.example.ui.theme.QrThemes
@@ -82,13 +85,13 @@ fun QrToastHost(
     AnimatedVisibility(
       visible = toast != null,
       enter = slideInVertically(
-        animationSpec = tween(if (reducedMotion) 0 else 360, easing = SpringEasing),
+        animationSpec = tween(if (reducedMotion) 0 else 320, easing = SpringEasing),
         initialOffsetY = { -it * 2 },
-      ) + fadeIn(tween(if (reducedMotion) 0 else 220)),
+      ) + fadeIn(tween(if (reducedMotion) 0 else 200)),
       exit = slideOutVertically(
-        animationSpec = tween(if (reducedMotion) 0 else 260),
+        animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
         targetOffsetY = { -it * 2 },
-      ) + fadeOut(tween(if (reducedMotion) 0 else 180)),
+      ) + fadeOut(tween(if (reducedMotion) 0 else 160)),
     ) {
       toast?.let { banner ->
         Row(
@@ -127,12 +130,21 @@ fun Modifier.qrPressFeedback(onClick: () -> Unit): Modifier {
   val reducedMotion = isReducedMotion
   val view = LocalView.current
   val scale by animateFloatAsState(
-    targetValue = if (pressed && !reducedMotion) 0.92f else 1f,
-    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220, easing = SpringEasing),
+    targetValue = if (pressed && !reducedMotion) 0.955f else 1f,
+    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.68f, stiffness = 560f),
     label = "pressScale",
   )
+  val alpha by animateFloatAsState(
+    targetValue = if (pressed && !reducedMotion) 0.92f else 1f,
+    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 120),
+    label = "pressAlpha",
+  )
   return this
-    .scale(scale)
+    .graphicsLayer {
+      scaleX = scale
+      scaleY = scale
+      this.alpha = alpha
+    }
     .clickable(
       interactionSource = interactionSource,
       indication = null,
@@ -150,11 +162,17 @@ fun ReadabilityStatusBanner(
   modifier: Modifier = Modifier,
 ) {
   val palette = qrPalette
-  val (tint, icon) = when (report.status) {
+  val reducedMotion = isReducedMotion
+  val (targetTint, icon) = when (report.status) {
     ReadabilityStatus.GOOD -> palette.success to Icons.Rounded.CheckCircle
     ReadabilityStatus.NEEDS_ATTENTION -> palette.warning to Icons.Rounded.WarningAmber
     ReadabilityStatus.POOR_RISK -> palette.danger to Icons.Rounded.ErrorOutline
   }
+  val tint by animateColorAsState(
+    targetValue = targetTint,
+    animationSpec = tween(if (reducedMotion) 0 else 260, easing = EaseOutEasing),
+    label = "readabilityTint",
+  )
   Row(
     modifier = modifier
       .fillMaxWidth()

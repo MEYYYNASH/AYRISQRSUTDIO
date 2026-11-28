@@ -4,6 +4,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,10 +84,13 @@ import com.example.model.QrPixelStyle
 import com.example.qr.QrEngine
 import com.example.qr.ReadabilityReport
 import com.example.ui.components.QrCodePreviewCard
+import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.ReadabilityStatusBanner
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.localization.AppLanguage
+import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
+import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrCardElevation
 import com.example.ui.theme.qrPalette
@@ -179,7 +192,10 @@ fun DesignStudioScreen(
       }
     }
 
+    val reducedMotion = isReducedMotion
+
     // Pinned QR Preview at top
+    QrStaggeredReveal(index = 0) {
     Surface(
       shape = RoundedCornerShape(26.dp),
       color = palette.card,
@@ -204,19 +220,31 @@ fun DesignStudioScreen(
         }
       }
     }
+    }
 
     Spacer(Modifier.height(12.dp))
 
     // Bottom Control Tabs
+    QrStaggeredReveal(index = 1) {
     LazyRow(
       contentPadding = PaddingValues(horizontal = 18.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       items(tabs.size) { index ->
         val selected = activeTab == index
+        val tabBg by animateColorAsState(
+          targetValue = if (selected) palette.island else palette.card,
+          animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+          label = "designTabBg",
+        )
+        val tabFg by animateColorAsState(
+          targetValue = if (selected) Color.White else palette.text,
+          animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+          label = "designTabFg",
+        )
         Surface(
           shape = RoundedCornerShape(19.dp),
-          color = if (selected) palette.island else palette.card,
+          color = tabBg,
           border = if (selected) null else qrCardBorder(),
           modifier = Modifier
             .height(38.dp)
@@ -226,7 +254,7 @@ fun DesignStudioScreen(
           Box(modifier = Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             Text(
               text = tabs[index],
-              color = if (selected) Color.White else palette.text,
+              color = tabFg,
               fontSize = 13.5.sp,
               fontWeight = FontWeight.SemiBold,
             )
@@ -234,16 +262,30 @@ fun DesignStudioScreen(
         }
       }
     }
+    }
 
     Spacer(Modifier.height(10.dp))
 
-    // Tab Editor Panel
+    // Tab Editor Panel with directional smooth AnimatedContent
     Surface(
       shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
       color = palette.card,
       border = qrCardBorder(),
       modifier = Modifier.fillMaxWidth().weight(1f),
     ) {
+      AnimatedContent(
+        targetState = activeTab,
+        transitionSpec = {
+          val dur = if (reducedMotion) 0 else 240
+          val forward = targetState >= initialState
+          val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) { if (forward) 48 else -48 } +
+            fadeIn(tween(dur, easing = EaseOutEasing))
+          val exit = slideOutHorizontally(tween(dur / 2, easing = EaseOutEasing)) { if (forward) -36 else 36 } +
+            fadeOut(tween(dur / 2))
+          enter togetherWith exit
+        },
+        label = "designTabPanel",
+      ) { tabIdx ->
       Column(
         modifier = Modifier
           .fillMaxSize()
@@ -251,7 +293,7 @@ fun DesignStudioScreen(
           .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        when (activeTab) {
+        when (tabIdx) {
           0 -> {
             // Style & Quiet Zone
             Text("Module shape", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -591,6 +633,7 @@ fun DesignStudioScreen(
           }
         }
       }
+      }
     }
   }
 
@@ -750,10 +793,16 @@ private fun SwatchRow(
     items(QrDesignConfig.SwatchColors, key = { it.toArgb() }) { color ->
       val argb = color.toArgb().toLong() and 0xFFFFFFFFL
       val selected = argb == selectedColor
+      val reducedMotion = isReducedMotion
+      val swatchScale by animateFloatAsState(
+        targetValue = if (selected) 1.16f else 1f,
+        animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.65f, stiffness = 480f),
+        label = "swatchScale",
+      )
       Box(
         modifier = Modifier
           .size(32.dp)
-          .scale(if (selected) 1.18f else 1f)
+          .scale(swatchScale)
           .clip(CircleShape)
           .background(color)
           .border(

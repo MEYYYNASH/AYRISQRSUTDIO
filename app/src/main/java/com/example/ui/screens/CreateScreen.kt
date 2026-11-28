@@ -2,8 +2,15 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -87,10 +94,12 @@ import com.example.model.QrTemplateModel
 import com.example.model.QrType
 import com.example.ui.CreateUiState
 import com.example.ui.components.QrCodePreviewCard
+import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.ReadabilityStatusBanner
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.localization.AppLanguage
+import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
 import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
@@ -164,6 +173,7 @@ fun CreateScreen(
   ) {
     // Title
     item {
+      QrStaggeredReveal(index = 0) {
       Row(
         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -196,10 +206,12 @@ fun CreateScreen(
           }
         }
       }
+      }
     }
 
     // Scrollable QR Type chip row + search chip
     item {
+      QrStaggeredReveal(index = 1) {
       LazyRow(
         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -225,9 +237,24 @@ fun CreateScreen(
         }
         items(QrType.entries, key = { it.name }) { type ->
           val selected = state.selectedType == type
+          val chipBg by animateColorAsState(
+            targetValue = if (selected) palette.island else palette.card,
+            animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+            label = "typeChipBg",
+          )
+          val chipFg by animateColorAsState(
+            targetValue = if (selected) Color.White else palette.text,
+            animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+            label = "typeChipFg",
+          )
+          val iconTint by animateColorAsState(
+            targetValue = if (selected) Color.White else palette.accent,
+            animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+            label = "typeChipIcon",
+          )
           Surface(
             shape = RoundedCornerShape(19.dp),
-            color = if (selected) palette.island else palette.card,
+            color = chipBg,
             border = if (selected) null else qrCardBorder(),
             modifier = Modifier
               .height(38.dp)
@@ -242,13 +269,13 @@ fun CreateScreen(
               Icon(
                 imageVector = type.icon,
                 contentDescription = null,
-                tint = if (selected) Color.White else palette.accent,
+                tint = iconTint,
                 modifier = Modifier.size(18.dp),
               )
               Spacer(Modifier.width(6.dp))
               Text(
                 text = type.label(isKhmer),
-                color = if (selected) Color.White else palette.text,
+                color = chipFg,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -257,10 +284,12 @@ fun CreateScreen(
           }
         }
       }
+      }
     }
 
     // QR Preview Card (always prominent)
     item(key = "qr_preview_card") {
+      QrStaggeredReveal(index = 2) {
       Surface(
         shape = RoundedCornerShape(26.dp),
         color = palette.card,
@@ -270,95 +299,107 @@ fun CreateScreen(
           .fillMaxWidth()
           .qrCardElevation(RoundedCornerShape(26.dp), 12.dp),
       ) {
-        Column(
-          modifier = Modifier.padding(18.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          if (state.matrix != null && state.payload.isNotBlank()) {
-            QrCodePreviewCard(
-              matrix = state.matrix,
-              design = state.design,
-              maxQrWidth = 220.dp,
-              revealNonce = state.generateAnimationNonce,
-            )
-            state.readability?.let { report ->
-              Spacer(Modifier.height(12.dp))
-              ReadabilityStatusBanner(report = report, isKhmer = isKhmer)
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+        AnimatedContent(
+          targetState = state.matrix != null && state.payload.isNotBlank(),
+          transitionSpec = {
+            val dur = if (reducedMotion) 0 else 260
+            (fadeIn(tween(dur, easing = EaseOutEasing)) + scaleIn(tween(dur, easing = EaseOutEasing), initialScale = 0.94f)) togetherWith
+              (fadeOut(tween(dur / 2)) + scaleOut(tween(dur / 2), targetScale = 0.96f))
+          },
+          label = "createQrPreviewSwap",
+        ) { hasQr ->
+          Column(
+            modifier = Modifier.padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            if (hasQr && state.matrix != null) {
+              QrCodePreviewCard(
+                matrix = state.matrix,
+                design = state.design,
+                maxQrWidth = 220.dp,
+                revealNonce = state.generateAnimationNonce,
+              )
+              state.readability?.let { report ->
+                Spacer(Modifier.height(12.dp))
+                ReadabilityStatusBanner(report = report, isKhmer = isKhmer)
+              }
+              Spacer(Modifier.height(14.dp))
               Row(
-                modifier = Modifier
-                  .weight(1f)
-                  .height(44.dp)
-                  .clip(CircleShape)
-                  .background(palette.accent.copy(alpha = 0.14f))
-                  .qrPressFeedback {
-                    onGenerateAndSave {
-                      scope.launch { listState.animateScrollToItem(2) }
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Row(
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent.copy(alpha = 0.14f))
+                    .qrPressFeedback {
+                      onGenerateAndSave {
+                        scope.launch { listState.animateScrollToItem(2) }
+                      }
                     }
-                  }
-                  .testTag("create_save_btn"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-              ) {
-                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(strings.saveToHistory, color = palette.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    .testTag("create_save_btn"),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.Center,
+                ) {
+                  Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(strings.saveToHistory, color = palette.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent)
+                    .qrPressFeedback(onOpenExport)
+                    .testTag("create_export_btn"),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.Center,
+                ) {
+                  Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(strings.export, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
               }
-              Row(
+            } else {
+              Box(
                 modifier = Modifier
-                  .weight(1f)
-                  .height(44.dp)
-                  .clip(CircleShape)
-                  .background(palette.accent)
-                  .qrPressFeedback(onOpenExport)
-                  .testTag("create_export_btn"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+                  .size(170.dp)
+                  .clip(RoundedCornerShape(22.dp))
+                  .background(palette.background),
+                contentAlignment = Alignment.Center,
               ) {
-                Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(strings.export, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-              }
-            }
-          } else {
-            Box(
-              modifier = Modifier
-                .size(170.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(palette.background),
-              contentAlignment = Alignment.Center,
-            ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(16.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.QrCode2,
-                  contentDescription = null,
-                  tint = palette.muted.copy(alpha = 0.5f),
-                  modifier = Modifier.size(48.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                  text = strings.fillRequiredHint,
-                  color = palette.muted,
-                  fontSize = 12.5.sp,
-                  textAlign = TextAlign.Center,
-                )
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier.padding(16.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.QrCode2,
+                    contentDescription = null,
+                    tint = palette.muted.copy(alpha = 0.5f),
+                    modifier = Modifier.size(48.dp),
+                  )
+                  Spacer(Modifier.height(8.dp))
+                  Text(
+                    text = strings.fillRequiredHint,
+                    color = palette.muted,
+                    fontSize = 12.5.sp,
+                    textAlign = TextAlign.Center,
+                  )
+                }
               }
             }
           }
         }
       }
+      }
     }
 
     // Form Card for selected QR Type
     item {
+      QrStaggeredReveal(index = 3) {
       Surface(
         shape = RoundedCornerShape(20.dp),
         color = palette.card,
@@ -373,31 +414,42 @@ fun CreateScreen(
           modifier = Modifier.padding(16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-              modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(palette.accent.copy(alpha = 0.14f)),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(state.selectedType.icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(
-              text = state.selectedType.label(isKhmer),
-              color = palette.text,
-              fontSize = 17.sp,
-              fontWeight = FontWeight.Bold,
-            )
-          }
+          AnimatedContent(
+            targetState = state.selectedType,
+            transitionSpec = {
+              val dur = if (reducedMotion) 0 else 220
+              fadeIn(tween(dur, easing = EaseOutEasing)) togetherWith fadeOut(tween(dur / 2))
+            },
+            label = "createFormTypeSwap",
+          ) { activeType ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                  modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.accent.copy(alpha = 0.14f)),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(activeType.icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                  text = activeType.label(isKhmer),
+                  color = palette.text,
+                  fontSize = 17.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
 
-          QrTypeFormFields(
-            type = state.selectedType,
-            form = state.form,
-            errors = state.fieldErrors,
-            onUpdateForm = onUpdateForm,
-          )
+              QrTypeFormFields(
+                type = activeType,
+                form = state.form,
+                errors = state.fieldErrors,
+                onUpdateForm = onUpdateForm,
+              )
+            }
+          }
 
           // Optional QR record name
           QrLabeledInput(
@@ -408,6 +460,7 @@ fun CreateScreen(
             placeholder = "e.g. Storefront Link",
           )
         }
+      }
       }
     }
 

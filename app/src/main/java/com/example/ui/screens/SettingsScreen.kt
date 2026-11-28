@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,10 +55,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.UserPreferences
 import com.example.qr.ExportFormat
+import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.localization.AppLanguage
+import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.ThemeAppearanceMode
 import com.example.ui.theme.appStrings
+import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrCardElevation
 import com.example.ui.theme.qrPalette
@@ -81,11 +86,13 @@ fun SettingsScreen(
   onClearAllData: () -> Unit,
   onOpenUpdateSheet: () -> Unit,
   onSetGithubRepo: (String) -> Unit,
+  onReplayOnboarding: () -> Unit = {},
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
   val palette = qrPalette
   val strings = appStrings
+  val reducedMotion = isReducedMotion
   val isKhmer = preferences.language == AppLanguage.KHMER
 
   var showLicensesDialog by remember { mutableStateOf(false) }
@@ -116,13 +123,14 @@ fun SettingsScreen(
     ) {
       // Appearance
       item {
+        QrStaggeredReveal(index = 0) {
         SettingsCard(title = strings.appearance) {
           Row(
             modifier = Modifier
               .fillMaxWidth()
               .clip(RoundedCornerShape(14.dp))
               .background(palette.background)
-              .clickable(onClick = onOpenThemeSheet)
+              .qrPressFeedback(onOpenThemeSheet)
               .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
@@ -140,18 +148,28 @@ fun SettingsScreen(
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeAppearanceMode.entries.forEach { mode ->
               val active = preferences.appearanceMode == mode
+              val bg by animateColorAsState(
+                targetValue = if (active) palette.island else palette.background,
+                animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+                label = "appearanceBg",
+              )
+              val fg by animateColorAsState(
+                targetValue = if (active) Color.White else palette.text,
+                animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+                label = "appearanceFg",
+              )
               Box(
                 modifier = Modifier
                   .weight(1f)
                   .height(38.dp)
                   .clip(RoundedCornerShape(12.dp))
-                  .background(if (active) palette.island else palette.background)
-                  .clickable { onSetAppearanceMode(mode) },
+                  .background(bg)
+                  .qrPressFeedback { onSetAppearanceMode(mode) },
                 contentAlignment = Alignment.Center,
               ) {
                 Text(
                   text = if (isKhmer) mode.labelKm else mode.label,
-                  color = if (active) Color.White else palette.text,
+                  color = fg,
                   fontSize = 13.sp,
                   fontWeight = FontWeight.SemiBold,
                 )
@@ -159,40 +177,55 @@ fun SettingsScreen(
             }
           }
         }
+        }
       }
 
       // Language
       item {
+        QrStaggeredReveal(index = 1) {
         SettingsCard(title = strings.language) {
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppLanguage.entries.forEach { lang ->
               val active = preferences.language == lang
+              val bg by animateColorAsState(
+                targetValue = if (active) palette.accent else palette.background,
+                animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+                label = "langBg",
+              )
+              val fg by animateColorAsState(
+                targetValue = if (active) Color.White else palette.text,
+                animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+                label = "langFg",
+              )
               Row(
                 modifier = Modifier
                   .weight(1f)
                   .height(42.dp)
                   .clip(RoundedCornerShape(14.dp))
-                  .background(if (active) palette.accent else palette.background)
-                  .clickable { onSetLanguage(lang) }
+                  .background(bg)
+                  .qrPressFeedback { onSetLanguage(lang) }
                   .testTag("lang_${lang.code}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
               ) {
                 Icon(Icons.Rounded.Language, contentDescription = null, tint = if (active) Color.White else palette.accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(lang.displayName, color = if (active) Color.White else palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                Text(lang.displayName, color = fg, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
               }
             }
           }
+        }
         }
       }
 
       // Scanner
       item {
+        QrStaggeredReveal(index = 2) {
         SettingsCard(title = strings.scannerSettings) {
           SettingsToggleRow("Scan vibration", preferences.scannerVibration, onSetVibration)
           SettingsToggleRow("Scan sound", preferences.scannerSound, onSetSound)
           SettingsToggleRow("Default to front camera", preferences.defaultFrontCamera, onSetFrontCamera)
+        }
         }
       }
 
@@ -333,6 +366,7 @@ fun SettingsScreen(
 
       // About
       item {
+        QrStaggeredReveal(index = 4) {
         SettingsCard(title = strings.about) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Info, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
@@ -343,9 +377,18 @@ fun SettingsScreen(
             }
           }
           Spacer(Modifier.height(10.dp))
-          TextButton(onClick = { showLicensesDialog = true }) {
-            Text("Open-source licenses", color = palette.accent, fontWeight = FontWeight.Bold)
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { showLicensesDialog = true }) {
+              Text("Open-source licenses", color = palette.accent, fontWeight = FontWeight.Bold)
+            }
+            TextButton(
+              onClick = onReplayOnboarding,
+              modifier = Modifier.testTag("settings_replay_onboarding"),
+            ) {
+              Text("Replay intro", color = palette.muted, fontWeight = FontWeight.SemiBold)
+            }
           }
+        }
         }
       }
     }
@@ -380,7 +423,7 @@ fun SettingsScreen(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
-            text = "Enter a public GitHub repository (owner/name) or leave blank for built-in Demo Mode.",
+            text = "Enter a public GitHub repository (owner/name) or leave blank for ${UpdateConfig.DEFAULT_REPO}.",
             color = palette.muted,
             fontSize = 13.sp,
           )

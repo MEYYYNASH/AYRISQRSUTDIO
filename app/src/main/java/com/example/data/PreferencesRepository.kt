@@ -89,8 +89,8 @@ class PreferencesRepository(private val context: Context) {
     context.dataStore.edit { it[Keys.LANGUAGE] = language.code }
   }
 
-  suspend fun setOnboardingCompleted() {
-    context.dataStore.edit { it[Keys.ONBOARDING_DONE] = true }
+  suspend fun setOnboardingCompleted(completed: Boolean = true) {
+    context.dataStore.edit { it[Keys.ONBOARDING_DONE] = completed }
   }
 
   suspend fun setScannerVibration(enabled: Boolean) {

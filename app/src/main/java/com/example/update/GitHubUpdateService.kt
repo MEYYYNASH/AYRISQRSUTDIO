@@ -6,7 +6,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 object UpdateConfig {
-  const val CURRENT_VERSION = "1.1.0"
+  const val CURRENT_VERSION = "1.1.1"
   const val DEFAULT_REPO = "MEYYYNASH/AYRISQR"
 }
 

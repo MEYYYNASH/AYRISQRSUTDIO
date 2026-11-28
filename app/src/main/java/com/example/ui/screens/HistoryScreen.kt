@@ -1,10 +1,17 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +82,7 @@ import com.example.data.CollectionWithItems
 import com.example.data.QrRecordEntity
 import com.example.data.QrRecordSource
 import com.example.ui.HistoryFilter
+import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.localization.AppLanguage
@@ -160,6 +168,8 @@ fun HistoryScreen(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     item {
+      val reducedMotion = isReducedMotion
+      QrStaggeredReveal(index = 0) {
       Row(
         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -178,22 +188,34 @@ fun HistoryScreen(
             .background(palette.accent.copy(alpha = 0.14f))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
-          Text(
-            text = when (filter) {
-              HistoryFilter.CREATED -> "${strings.createdFilter} (${filtered.size})"
-              HistoryFilter.SCANNED -> "${strings.scannedFilter} (${filtered.size})"
-              HistoryFilter.FAVORITES -> "${strings.favoritesFilter} (${filtered.size})"
+          AnimatedContent(
+            targetState = filter to filtered.size,
+            transitionSpec = {
+              val dur = if (reducedMotion) 0 else 200
+              fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
             },
-            color = palette.accent,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Bold,
-          )
+            label = "historyFilterBadge",
+          ) { (activeFilter, count) ->
+            Text(
+              text = when (activeFilter) {
+                HistoryFilter.CREATED -> "${strings.createdFilter} ($count)"
+                HistoryFilter.SCANNED -> "${strings.scannedFilter} ($count)"
+                HistoryFilter.FAVORITES -> "${strings.favoritesFilter} ($count)"
+              },
+              color = palette.accent,
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
         }
+      }
       }
     }
 
     // Search bar
     item {
+      val reducedMotion = isReducedMotion
+      QrStaggeredReveal(index = 1) {
       Surface(
         shape = RoundedCornerShape(16.dp),
         color = palette.card,
@@ -223,37 +245,46 @@ fun HistoryScreen(
               modifier = Modifier.fillMaxWidth().testTag("history_search_input"),
             )
           }
-          if (searchQuery.isNotEmpty()) {
+          AnimatedVisibility(
+            visible = searchQuery.isNotEmpty(),
+            enter = fadeIn(tween(if (reducedMotion) 0 else 160)) + scaleIn(tween(if (reducedMotion) 0 else 160), initialScale = 0.8f),
+            exit = fadeOut(tween(if (reducedMotion) 0 else 120)) + scaleOut(tween(if (reducedMotion) 0 else 120), targetScale = 0.8f),
+          ) {
             IconButton(onClick = { onSearchChange("") }, modifier = Modifier.size(32.dp)) {
               Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = palette.muted, modifier = Modifier.size(18.dp))
             }
           }
         }
       }
+      }
     }
 
     if (filtered.isEmpty()) {
       item {
-        HistoryEmptyState(
-          filter = filter,
-          onAction = if (filter == HistoryFilter.SCANNED) onScanQrClick else onCreateQrClick,
-        )
+        QrStaggeredReveal(index = 2) {
+          HistoryEmptyState(
+            filter = filter,
+            onAction = if (filter == HistoryFilter.SCANNED) onScanQrClick else onCreateQrClick,
+          )
+        }
       }
     } else {
       items(filtered, key = { it.id }) { record ->
-        HistoryRecordCard(
-          record = record,
-          isKhmer = isKhmer,
-          onOpen = { onOpenRecord(record) },
-          onRename = { renameTarget = record },
-          onEdit = { onEditRecord(record) },
-          onDuplicate = { onDuplicateRecord(record) },
-          onShare = { onShareRecord(record) },
-          onCopy = { onCopyRecord(record) },
-          onAddToCollection = { collectionTarget = record },
-          onToggleFavorite = { onToggleFavorite(record) },
-          onDelete = { deleteTarget = record },
-        )
+        Box(modifier = Modifier.animateItem()) {
+          HistoryRecordCard(
+            record = record,
+            isKhmer = isKhmer,
+            onOpen = { onOpenRecord(record) },
+            onRename = { renameTarget = record },
+            onEdit = { onEditRecord(record) },
+            onDuplicate = { onDuplicateRecord(record) },
+            onShare = { onShareRecord(record) },
+            onCopy = { onCopyRecord(record) },
+            onAddToCollection = { collectionTarget = record },
+            onToggleFavorite = { onToggleFavorite(record) },
+            onDelete = { deleteTarget = record },
+          )
+        }
       }
     }
   }

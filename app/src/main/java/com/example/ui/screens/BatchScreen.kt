@@ -63,6 +63,7 @@ import com.example.qr.BatchRowItem
 import com.example.qr.ExportResult
 import com.example.qr.QrExporter
 import com.example.ui.BatchUiState
+import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.theme.appStrings
@@ -137,6 +138,7 @@ fun BatchScreen(
     ) {
       // Import Card
       item {
+        QrStaggeredReveal(index = 0) {
         Surface(
           shape = RoundedCornerShape(20.dp),
           color = palette.card,
@@ -228,6 +230,7 @@ fun BatchScreen(
               }
             }
           }
+        }
         }
       }
 
@@ -339,7 +342,10 @@ fun BatchScreen(
             shape = RoundedCornerShape(18.dp),
             color = palette.card,
             border = qrCardBorder(),
-            modifier = Modifier.fillMaxWidth().qrCardElevation(RoundedCornerShape(18.dp), 5.dp),
+            modifier = Modifier
+              .animateItem()
+              .fillMaxWidth()
+              .qrCardElevation(RoundedCornerShape(18.dp), 5.dp),
           ) {
             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
               if (row.isValid) {

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,7 +49,9 @@ import com.example.model.QrTemplateModel
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.localization.AppLanguage
+import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
+import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrCardElevation
 import com.example.ui.theme.qrPalette
@@ -89,22 +93,33 @@ fun TemplatesScreen(
       Text(strings.templates, color = palette.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
     }
 
+    val reducedMotion = isReducedMotion
     LazyRow(
       contentPadding = PaddingValues(horizontal = 18.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       items(BuiltInTemplates.categories) { cat ->
         val active = selectedCategory == cat
+        val bg by animateColorAsState(
+          targetValue = if (active) palette.island else palette.card,
+          animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+          label = "tplCatBg",
+        )
+        val fg by animateColorAsState(
+          targetValue = if (active) Color.White else palette.text,
+          animationSpec = tween(if (reducedMotion) 0 else 220, easing = EaseOutEasing),
+          label = "tplCatFg",
+        )
         Surface(
           shape = RoundedCornerShape(19.dp),
-          color = if (active) palette.island else palette.card,
+          color = bg,
           border = if (active) null else qrCardBorder(),
           modifier = Modifier
             .height(38.dp)
-            .clickable { selectedCategory = cat },
+            .qrPressFeedback { selectedCategory = cat },
         ) {
           Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-            Text(cat, color = if (active) Color.White else palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(cat, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
           }
         }
       }
@@ -125,6 +140,7 @@ fun TemplatesScreen(
           color = palette.card,
           border = if (selected) BorderStroke(2.dp, palette.accent) else qrCardBorder(),
           modifier = Modifier
+            .animateItem()
             .qrCardElevation(RoundedCornerShape(20.dp), 8.dp)
             .qrPressFeedback {
               onApplyTemplate(tpl)

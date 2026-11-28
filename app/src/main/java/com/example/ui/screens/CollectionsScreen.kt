@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +64,9 @@ import com.example.data.QrCollectionEntity
 import com.example.data.QrRecordEntity
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
+import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
+import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrCardElevation
 import com.example.ui.theme.qrPalette
@@ -145,7 +154,23 @@ fun CollectionsScreen(
       }
     }
 
-    if (activeDetail == null) {
+    val reducedMotion = isReducedMotion
+    AnimatedContent(
+      targetState = activeDetail,
+      transitionSpec = {
+        val dur = if (reducedMotion) 0 else 280
+        val drillingIn = targetState != null
+        val enter = slideInHorizontally(tween(dur, easing = EaseOutEasing)) { if (drillingIn) it / 6 else -it / 6 } +
+          fadeIn(tween(dur, easing = EaseOutEasing))
+        val exit = slideOutHorizontally(tween(dur / 2, easing = EaseOutEasing)) { if (drillingIn) -it / 8 else it / 8 } +
+          fadeOut(tween(dur / 2))
+        enter togetherWith exit
+      },
+      label = "collectionsDetailTransition",
+      modifier = Modifier.weight(1f),
+    ) { detail ->
+    if (detail == null) {
+      Column(modifier = Modifier.fillMaxSize()) {
       Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
         QrLabeledInput(
           label = "Search collections",
@@ -181,6 +206,7 @@ fun CollectionsScreen(
               color = palette.card,
               border = qrCardBorder(),
               modifier = Modifier
+                .animateItem()
                 .qrCardElevation(RoundedCornerShape(20.dp), 8.dp)
                 .qrPressFeedback { selectedCollectionId = colWithItems.collection.id },
             ) {
@@ -248,22 +274,24 @@ fun CollectionsScreen(
           }
         }
       }
+      }
     } else {
       LazyColumn(
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        if (activeDetail.items.isEmpty()) {
+        if (detail.items.isEmpty()) {
           item {
             Text("No QR codes in this collection yet. Tap + above to add saved QR codes.", color = palette.muted, fontSize = 14.sp)
           }
         } else {
-          items(activeDetail.items, key = { it.id }) { item ->
+          items(detail.items, key = { it.id }) { item ->
             Surface(
               shape = RoundedCornerShape(18.dp),
               color = palette.card,
               border = qrCardBorder(),
               modifier = Modifier
+                .animateItem()
                 .fillMaxWidth()
                 .qrCardElevation(RoundedCornerShape(18.dp), 6.dp)
                 .qrPressFeedback { onOpenRecord(item) },
@@ -275,7 +303,7 @@ fun CollectionsScreen(
                   Text(item.name, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                   Text(item.rawPayload, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { onRemoveQrFromCollection(activeDetail.collection.id, item.id) }) {
+                IconButton(onClick = { onRemoveQrFromCollection(detail.collection.id, item.id) }) {
                   Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove from collection", tint = palette.danger)
                 }
               }
@@ -283,6 +311,7 @@ fun CollectionsScreen(
           }
         }
       }
+    }
     }
   }
 

@@ -289,7 +289,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun completeOnboarding() {
-    viewModelScope.launch { repository.preferencesRepository.setOnboardingCompleted() }
+    viewModelScope.launch { repository.preferencesRepository.setOnboardingCompleted(true) }
+  }
+
+  fun replayOnboarding() {
+    _activeOverlay.value = ActiveOverlay.NONE
+    viewModelScope.launch { repository.preferencesRepository.setOnboardingCompleted(false) }
   }
 
   fun setScannerVibration(enabled: Boolean) {

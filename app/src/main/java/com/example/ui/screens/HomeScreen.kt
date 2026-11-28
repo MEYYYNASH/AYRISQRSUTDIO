@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,10 +83,12 @@ import com.example.model.QrPixelStyle
 import com.example.model.QrType
 import com.example.qr.QrEngine
 import com.example.ui.components.QrMatrixCanvas
+import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.appStrings
+import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrCardElevation
 import com.example.ui.theme.qrPalette
@@ -146,6 +154,7 @@ fun HomeScreen(
   ) {
     // Header
     item {
+      QrStaggeredReveal(index = 0) {
       Row(
         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -243,10 +252,13 @@ fun HomeScreen(
           }
         }
       }
+      }
     }
 
     // Search field 48 high, radius 16
     item {
+      val reducedMotion = isReducedMotion
+      QrStaggeredReveal(index = 1) {
       Surface(
         shape = RoundedCornerShape(16.dp),
         color = palette.card,
@@ -291,7 +303,11 @@ fun HomeScreen(
               modifier = Modifier.fillMaxWidth().testTag("home_search_input"),
             )
           }
-          if (searchQuery.isNotEmpty()) {
+          AnimatedVisibility(
+            visible = searchQuery.isNotEmpty(),
+            enter = fadeIn(tween(if (reducedMotion) 0 else 160)) + scaleIn(tween(if (reducedMotion) 0 else 160), initialScale = 0.8f),
+            exit = fadeOut(tween(if (reducedMotion) 0 else 120)) + scaleOut(tween(if (reducedMotion) 0 else 120), targetScale = 0.8f),
+          ) {
             IconButton(
               onClick = { onSearchChange("") },
               modifier = Modifier.size(32.dp),
@@ -300,6 +316,7 @@ fun HomeScreen(
             }
           }
         }
+      }
       }
     }
 
@@ -314,21 +331,24 @@ fun HomeScreen(
         }
       } else {
         items(filteredRecords, key = { "search_${it.id}" }) { record ->
-          HomeQrRow(
-            record = record,
-            isKhmer = isKhmer,
-            onOpen = { onOpenRecord(record) },
-            onEdit = { onEditRecord(record) },
-            onShare = { onShareRecord(record) },
-            onCopy = { onCopyRecord(record) },
-            onToggleFav = { onToggleFavorite(record) },
-            onDelete = { pendingDelete = record },
-          )
+          Box(modifier = Modifier.animateItem()) {
+            HomeQrRow(
+              record = record,
+              isKhmer = isKhmer,
+              onOpen = { onOpenRecord(record) },
+              onEdit = { onEditRecord(record) },
+              onShare = { onShareRecord(record) },
+              onCopy = { onCopyRecord(record) },
+              onToggleFav = { onToggleFavorite(record) },
+              onDelete = { pendingDelete = record },
+            )
+          }
         }
       }
     } else {
       // Hero Card
       item {
+        QrStaggeredReveal(index = 2) {
         val heroMatrix = remember { QrEngine.encode("https://qrstudio.app", false) }
         val heroAccentInt = palette.accent.toArgb().toLong() and 0xFFFFFFFFL
         Surface(
@@ -408,10 +428,12 @@ fun HomeScreen(
             }
           }
         }
+        }
       }
 
       // Row 1 shortcuts: Create, Scan, Gallery
       item {
+        QrStaggeredReveal(index = 3) {
         Row(
           modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -435,10 +457,12 @@ fun HomeScreen(
             modifier = Modifier.weight(1f).testTag("shortcut_gallery"),
           )
         }
+        }
       }
 
       // Row 2 shortcuts: Batch, Templates, Collections
       item {
+        QrStaggeredReveal(index = 4) {
         Row(
           modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -462,10 +486,12 @@ fun HomeScreen(
             modifier = Modifier.weight(1f).testTag("shortcut_collections"),
           )
         }
+        }
       }
 
       // QR Category quick chips
       item {
+        QrStaggeredReveal(index = 5) {
         val quickTypes = listOf(
           QrType.WEBSITE, QrType.WIFI, QrType.CONTACT, QrType.TEXT,
           QrType.WHATSAPP, QrType.EVENT, QrType.EMAIL, QrType.LOCATION
@@ -504,6 +530,7 @@ fun HomeScreen(
               }
             }
           }
+        }
         }
       }
 
@@ -627,16 +654,18 @@ fun HomeScreen(
         }
       } else {
         items(createdRecords.take(4), key = { "created_${it.id}" }) { record ->
-          HomeQrRow(
-            record = record,
-            isKhmer = isKhmer,
-            onOpen = { onOpenRecord(record) },
-            onEdit = { onEditRecord(record) },
-            onShare = { onShareRecord(record) },
-            onCopy = { onCopyRecord(record) },
-            onToggleFav = { onToggleFavorite(record) },
-            onDelete = { pendingDelete = record },
-          )
+          Box(modifier = Modifier.animateItem()) {
+            HomeQrRow(
+              record = record,
+              isKhmer = isKhmer,
+              onOpen = { onOpenRecord(record) },
+              onEdit = { onEditRecord(record) },
+              onShare = { onShareRecord(record) },
+              onCopy = { onCopyRecord(record) },
+              onToggleFav = { onToggleFavorite(record) },
+              onDelete = { pendingDelete = record },
+            )
+          }
         }
       }
 
@@ -646,16 +675,18 @@ fun HomeScreen(
           SectionHeader(title = strings.recentScanned)
         }
         items(scannedRecords.take(4), key = { "scanned_${it.id}" }) { record ->
-          HomeQrRow(
-            record = record,
-            isKhmer = isKhmer,
-            onOpen = { onOpenRecord(record) },
-            onEdit = { onEditRecord(record) },
-            onShare = { onShareRecord(record) },
-            onCopy = { onCopyRecord(record) },
-            onToggleFav = { onToggleFavorite(record) },
-            onDelete = { pendingDelete = record },
-          )
+          Box(modifier = Modifier.animateItem()) {
+            HomeQrRow(
+              record = record,
+              isKhmer = isKhmer,
+              onOpen = { onOpenRecord(record) },
+              onEdit = { onEditRecord(record) },
+              onShare = { onShareRecord(record) },
+              onCopy = { onCopyRecord(record) },
+              onToggleFav = { onToggleFavorite(record) },
+              onDelete = { pendingDelete = record },
+            )
+          }
         }
       }
     }

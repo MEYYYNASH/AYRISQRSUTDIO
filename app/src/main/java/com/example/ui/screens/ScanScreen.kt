@@ -16,12 +16,16 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,6 +91,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.ParsedQrContent
 import com.example.ui.ScanUiState
+import com.example.ui.components.QrAnimatedCounter
+import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.SpringEasing
@@ -211,6 +217,7 @@ fun ScanScreen(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     item {
+      QrStaggeredReveal(index = 0) {
       Row(
         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -238,10 +245,12 @@ fun ScanScreen(
           }
         }
       }
+      }
     }
 
     // Camera viewfinder 420dp high, radius 30dp
     item {
+      QrStaggeredReveal(index = 1) {
       val flashBorder = if (scanState.flashlightOn) {
         Modifier
           .shadow(18.dp, RoundedCornerShape(30.dp), ambientColor = Color.White, spotColor = Color.White)
@@ -413,19 +422,30 @@ fun ScanScreen(
               .background(Color.Black.copy(alpha = 0.55f))
               .padding(horizontal = 16.dp, vertical = 7.dp),
           ) {
-            Text(
-              text = if (scanState.isPaused) strings.scanningPaused else strings.pointAtQr,
-              color = Color.White,
-              fontSize = 13.sp,
-              fontWeight = FontWeight.SemiBold,
-            )
+            AnimatedContent(
+              targetState = scanState.isPaused,
+              transitionSpec = {
+                val dur = if (reducedMotion) 0 else 200
+                fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
+              },
+              label = "scanHintText",
+            ) { paused ->
+              Text(
+                text = if (paused) strings.scanningPaused else strings.pointAtQr,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
           }
         }
+      }
       }
     }
 
     // Stats row beneath (Scanned, Created)
     item {
+      QrStaggeredReveal(index = 2) {
       Row(
         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -442,6 +462,7 @@ fun ScanScreen(
           icon = Icons.Rounded.QrCode2,
           modifier = Modifier.weight(1f),
         )
+      }
       }
     }
   }
@@ -512,7 +533,7 @@ private fun StatCard(
       }
       Spacer(Modifier.width(12.dp))
       Column {
-        Text(count.toString(), color = palette.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+        QrAnimatedCounter(count = count, color = palette.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
         Text(label, color = palette.muted, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
       }
     }
