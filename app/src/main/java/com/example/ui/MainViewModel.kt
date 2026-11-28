@@ -36,8 +36,10 @@ import com.example.qr.ReadabilityReport
 import com.example.ui.localization.AppLanguage
 import com.example.ui.theme.QrThemeId
 import com.example.ui.theme.ThemeAppearanceMode
+import com.example.update.ApkUpdateDownloader
 import com.example.update.GitHubUpdateService
 import com.example.update.UpdateConfig
+import com.example.update.UpdateDownloadState
 import com.example.update.UpdateHeroState
 import com.example.update.UpdateSheetUiState
 import com.example.update.UpdateTab
@@ -227,9 +229,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _updateSheetState = MutableStateFlow(UpdateSheetUiState())
   val updateSheetState: StateFlow<UpdateSheetUiState> = _updateSheetState.asStateFlow()
 
+  private val _updateDownloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
+  val updateDownloadState: StateFlow<UpdateDownloadState> = _updateDownloadState.asStateFlow()
+
   private var encodeJob: Job? = null
   private var toastJob: Job? = null
   private var updateJob: Job? = null
+  private var downloadJob: Job? = null
 
   init {
     refreshStorageUsage()
@@ -958,5 +964,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
       }
     }
+  }
+
+  fun startUpdateDownload(
+    downloadUrl: String,
+    releaseTag: String,
+    sha256Url: String? = null,
+  ) {
+    if (downloadUrl.isBlank()) return
+    downloadJob?.cancel()
+    downloadJob = viewModelScope.launch {
+      val finalState = ApkUpdateDownloader.downloadAndVerifyApk(
+        context = getApplication(),
+        downloadUrl = downloadUrl,
+        releaseTag = releaseTag,
+        sha256Url = sha256Url,
+        onProgress = { progressState -> _updateDownloadState.value = progressState },
+      )
+      _updateDownloadState.value = finalState
+      if (finalState is UpdateDownloadState.Failed) {
+        showToast(finalState.message, isError = true)
+      }
+    }
+  }
+
+  fun cancelUpdateDownload() {
+    downloadJob?.cancel()
+    downloadJob = null
+    _updateDownloadState.value = UpdateDownloadState.Idle
+    showToast("Download cancelled")
+  }
+
+  fun resetUpdateDownload() {
+    if (downloadJob?.isActive == true) return
+    _updateDownloadState.value = UpdateDownloadState.Idle
   }
 }

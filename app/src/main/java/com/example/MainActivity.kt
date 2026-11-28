@@ -103,6 +103,7 @@ fun QrStudioRoot(viewModel: MainViewModel) {
   val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
   val galleryRequestNonce by viewModel.galleryScanRequestNonce.collectAsStateWithLifecycle()
   val updateSheetState by viewModel.updateSheetState.collectAsStateWithLifecycle()
+  val updateDownloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
 
   val allRecords by viewModel.allRecords.collectAsStateWithLifecycle()
   val createdRecords by viewModel.createdRecords.collectAsStateWithLifecycle()
@@ -499,9 +500,13 @@ fun QrStudioRoot(viewModel: MainViewModel) {
       if (updateSheetState.isVisible) {
         UpdateBottomSheet(
           state = updateSheetState,
+          downloadState = updateDownloadState,
           onSelectTab = viewModel::selectUpdateTab,
           onToggleExpandRelease = viewModel::toggleExpandRelease,
           onRefresh = { viewModel.refreshUpdates(force = true) },
+          onStartDownload = viewModel::startUpdateDownload,
+          onCancelDownload = viewModel::cancelUpdateDownload,
+          onResetDownload = viewModel::resetUpdateDownload,
           onShowToast = { msg -> viewModel.showToast(msg) },
           onDismiss = viewModel::closeUpdateSheet,
         )

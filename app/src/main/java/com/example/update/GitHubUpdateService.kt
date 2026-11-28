@@ -13,6 +13,8 @@ object UpdateConfig {
     get() = BuildConfig.VERSION_CODE
   val APPLICATION_ID: String
     get() = BuildConfig.APPLICATION_ID
+  val IS_DEBUG_BUILD: Boolean
+    get() = BuildConfig.DEBUG
   const val DEFAULT_REPO = "MEYYYNASH/AYRISQRSUTDIO"
 }
 
@@ -54,6 +56,7 @@ data class UpdateReleaseItem(
   val isPreRelease: Boolean,
   val downloadUrl: String,
   val apiAssetUrl: String? = null,
+  val sha256DownloadUrl: String? = null,
   val downloadSizeLabel: String?,
 )
 
@@ -86,6 +89,7 @@ data class UpdateSheetData(
   val latestReleaseTag: String? = null,
   val latestDownloadUrl: String? = null,
   val latestApiAssetUrl: String? = null,
+  val latestSha256Url: String? = null,
   val statusMessage: String = "",
   val lastCheckedLabel: String = "",
   val buildPillLabel: String = "",
@@ -189,20 +193,41 @@ object GitHubUpdateService {
   fun pickBestDownloadUrlAndSize(
     assets: List<ReleaseAsset>,
     fallbackHtmlUrl: String,
+    preferDebug: Boolean = UpdateConfig.IS_DEBUG_BUILD,
+    preferredTag: String = "",
   ): Pair<String, Long?> {
-    val asset = pickBestAsset(assets)
+    val asset = pickBestAsset(assets, preferDebug = preferDebug, preferredTag = preferredTag)
     if (asset != null) return asset.downloadUrl to asset.sizeBytes
     return fallbackHtmlUrl to null
   }
 
-  fun pickBestAsset(assets: List<ReleaseAsset>): ReleaseAsset? {
-    val releaseApk = assets.firstOrNull {
-      it.name.endsWith(".apk", ignoreCase = true) && !it.name.contains("debug", ignoreCase = true)
+  fun pickBestAsset(
+    assets: List<ReleaseAsset>,
+    preferDebug: Boolean = UpdateConfig.IS_DEBUG_BUILD,
+    preferredTag: String = "",
+  ): ReleaseAsset? {
+    val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+    if (apks.isEmpty()) {
+      return assets.firstOrNull { !it.name.endsWith(".sha256", ignoreCase = true) } ?: assets.firstOrNull()
     }
-    if (releaseApk != null) return releaseApk
-    val anyApk = assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-    if (anyApk != null) return anyApk
-    return assets.firstOrNull { !it.name.endsWith(".sha256", ignoreCase = true) } ?: assets.firstOrNull()
+    val cleanTag = preferredTag.trim()
+    if (cleanTag.isNotEmpty()) {
+      val exactTagged = apks.firstOrNull {
+        it.name.equals("QRStudio-$cleanTag.apk", ignoreCase = true) ||
+          it.name.equals("QRStudio-${normalizeVersionDisplay(cleanTag)}.apk", ignoreCase = true)
+      }
+      if (exactTagged != null) return exactTagged
+    }
+    val brandedApk = apks.firstOrNull { it.name.startsWith("QRStudio-", ignoreCase = true) }
+    if (brandedApk != null) return brandedApk
+    if (preferDebug) {
+      val debugApk = apks.firstOrNull { it.name.contains("debug", ignoreCase = true) }
+      if (debugApk != null) return debugApk
+    } else {
+      val releaseApk = apks.firstOrNull { !it.name.contains("debug", ignoreCase = true) }
+      if (releaseApk != null) return releaseApk
+    }
+    return apks.first()
   }
 
   fun parseReleasesJson(rawJson: String, installedVersion: String): List<UpdateReleaseItem> {
@@ -230,9 +255,12 @@ object GitHubUpdateService {
           ReleaseAsset(assetName, dl, sz, apiUrl)
         } ?: emptyList()
 
-      val bestAsset = pickBestAsset(assets)
+      val bestAsset = pickBestAsset(assets, preferredTag = tag)
       val bestUrl = bestAsset?.downloadUrl ?: htmlUrl
       val bestSize = bestAsset?.sizeBytes
+      val sha256Asset = bestAsset?.let { apk ->
+        assets.firstOrNull { it.name.equals("${apk.name}.sha256", ignoreCase = true) }
+      } ?: assets.firstOrNull { it.name.endsWith(".sha256", ignoreCase = true) }
       UpdateReleaseItem(
         id = id,
         tagName = tag,
@@ -245,6 +273,7 @@ object GitHubUpdateService {
         isPreRelease = isPre,
         downloadUrl = bestUrl,
         apiAssetUrl = bestAsset?.apiAssetUrl,
+        sha256DownloadUrl = sha256Asset?.downloadUrl,
         downloadSizeLabel = bestSize?.let { formatSizeMb(it) },
       )
     }

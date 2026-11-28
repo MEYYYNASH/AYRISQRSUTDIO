@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="exports_cache" path="exports/" />
+    <cache-path name="updates_cache" path="updates/" />
     <files-path name="exports_files" path="exports/" />
 </paths>

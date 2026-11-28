@@ -1,13 +1,12 @@
 package com.example.ui.screens
 
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -73,6 +72,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -111,35 +111,38 @@ import com.example.ui.theme.appStrings
 import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrPalette
-import com.example.update.ApkCompatibilityChecker
 import com.example.update.ApkCompatibilityResult
+import com.example.update.ApkUpdateDownloader
 import com.example.update.BuildHealthSummary
 import com.example.update.RunConclusionKind
-import com.example.update.UpdateConfig
+import com.example.update.UpdateDownloadState
 import com.example.update.UpdateHeroState
 import com.example.update.UpdateReleaseItem
 import com.example.update.UpdateSheetUiState
 import com.example.update.UpdateTab
 import com.example.update.WorkflowRunItem
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 
 private data class PendingUpdateConflict(
   val result: ApkCompatibilityResult,
-  val apkUri: Uri,
+  val apkFile: File,
   val fileName: String,
+  val savedToDownloads: Boolean,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateBottomSheet(
   state: UpdateSheetUiState,
+  downloadState: UpdateDownloadState = UpdateDownloadState.Idle,
   onSelectTab: (UpdateTab) -> Unit,
   onToggleExpandRelease: (String) -> Unit,
   onRefresh: () -> Unit,
+  onStartDownload: (url: String, releaseTag: String, sha256Url: String?) -> Unit = { _, _, _ -> },
+  onCancelDownload: () -> Unit = {},
+  onResetDownload: () -> Unit = {},
   onShowToast: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
@@ -153,6 +156,70 @@ fun UpdateBottomSheet(
   val sheetSurfaceColor = if (palette.isDark) Color(0xFF101624) else palette.background
   val cardSurfaceColor = if (palette.isDark) Color(0xFF182032) else palette.card
   var pendingConflict by remember { mutableStateOf<PendingUpdateConflict?>(null) }
+  var pendingPermissionReady by remember { mutableStateOf<UpdateDownloadState.ReadyToInstall?>(null) }
+  var showPermissionDialog by remember { mutableStateOf(false) }
+  var autoTriggeredPath by remember { mutableStateOf<String?>(null) }
+
+  val unknownSourcesLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.StartActivityForResult(),
+  ) {
+    val ready = pendingPermissionReady
+    pendingPermissionReady = null
+    if (ready != null && canRequestPackageInstalls(context)) {
+      launchApkInstallerFromFile(context, File(ready.apkFilePath), onShowToast)
+    } else if (ready != null) {
+      onShowToast("Enable 'Allow from this source' in Settings to install updates.")
+    }
+  }
+
+  fun beginInstallOrPrompt(ready: UpdateDownloadState.ReadyToInstall, bypassConflict: Boolean = false) {
+    val apkFile = File(ready.apkFilePath)
+    if (!apkFile.exists()) {
+      onShowToast("Downloaded file was removed. Please download again.")
+      onResetDownload()
+      return
+    }
+    if (!bypassConflict && (
+        ready.compatibility is ApkCompatibilityResult.SignatureMismatch ||
+          ready.compatibility is ApkCompatibilityResult.PackageNameMismatch ||
+          ready.compatibility is ApkCompatibilityResult.VersionDowngrade
+        )
+    ) {
+      pendingConflict = PendingUpdateConflict(
+        result = ready.compatibility,
+        apkFile = apkFile,
+        fileName = ready.fileName,
+        savedToDownloads = ready.savedToDownloads,
+      )
+      return
+    }
+    if (!canRequestPackageInstalls(context)) {
+      pendingPermissionReady = ready
+      showPermissionDialog = true
+      return
+    }
+    launchApkInstallerFromFile(context, apkFile, onShowToast)
+  }
+
+  fun triggerReleaseDownload(url: String, releaseTag: String, sha256Url: String?) {
+    if (url.isBlank()) return
+    val isDirectAsset = url.endsWith(".apk", ignoreCase = true) ||
+      url.contains("/releases/download/", ignoreCase = true)
+    if (!isDirectAsset) {
+      openExternalUrl(context, url)
+      onShowToast("Opening release page...")
+      return
+    }
+    autoTriggeredPath = null
+    onStartDownload(url, releaseTag, sha256Url)
+  }
+
+  LaunchedEffect(downloadState) {
+    if (downloadState is UpdateDownloadState.ReadyToInstall && autoTriggeredPath != downloadState.apkFilePath) {
+      autoTriggeredPath = downloadState.apkFilePath
+      beginInstallOrPrompt(downloadState)
+    }
+  }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -240,17 +307,29 @@ fun UpdateBottomSheet(
           reducedMotion = reducedMotion,
           onDownloadLatest = {
             val url = state.data.latestDownloadUrl ?: return@UpdateHeroCard
-            downloadApkOrOpen(
-              context = context,
+            triggerReleaseDownload(
               url = url,
               releaseTag = state.data.latestReleaseTag ?: state.data.latestVersion.orEmpty(),
-              apiAssetUrl = state.data.latestApiAssetUrl,
-              onShowToast = onShowToast,
-              onConflictDetected = { conflict -> pendingConflict = conflict },
+              sha256Url = state.data.latestSha256Url,
             )
           },
           onCheckForUpdates = onRefresh,
         )
+
+        AnimatedVisibility(
+          visible = downloadState !is UpdateDownloadState.Idle,
+          enter = expandVertically(tween(if (reducedMotion) 0 else 220)) + fadeIn(tween(if (reducedMotion) 0 else 180)),
+          exit = shrinkVertically(tween(if (reducedMotion) 0 else 180)) + fadeOut(tween(if (reducedMotion) 0 else 120)),
+        ) {
+          UpdateDownloadProgressCard(
+            downloadState = downloadState,
+            cardColor = cardSurfaceColor,
+            onCancel = onCancelDownload,
+            onInstall = { ready -> beginInstallOrPrompt(ready) },
+            onRetry = { failed -> triggerReleaseDownload(failed.downloadUrl, failed.versionTag, failed.sha256Url) },
+            onDismissError = onResetDownload,
+          )
+        }
 
         UpdateSegmentedTabs(
           selectedTab = state.selectedTab,
@@ -281,13 +360,10 @@ fun UpdateBottomSheet(
               reducedMotion = reducedMotion,
               onToggleExpand = onToggleExpandRelease,
               onDownloadRelease = { rel ->
-                downloadApkOrOpen(
-                  context = context,
+                triggerReleaseDownload(
                   url = rel.downloadUrl,
                   releaseTag = rel.tagName,
-                  apiAssetUrl = rel.apiAssetUrl,
-                  onShowToast = onShowToast,
-                  onConflictDetected = { conflict -> pendingConflict = conflict },
+                  sha256Url = rel.sha256DownloadUrl,
                 )
               },
             )
@@ -309,6 +385,59 @@ fun UpdateBottomSheet(
     }
   }
 
+  if (showPermissionDialog && pendingPermissionReady != null) {
+    AlertDialog(
+      onDismissRequest = {
+        showPermissionDialog = false
+        pendingPermissionReady = null
+      },
+      containerColor = palette.card,
+      title = {
+        Text(
+          text = "Allow app installs",
+          color = palette.text,
+          fontWeight = FontWeight.Bold,
+        )
+      },
+      text = {
+        Text(
+          text = "Android requires permission once to install downloaded updates directly from QRStudio. Enable \"Allow from this source\" on the next screen, then return here to finish installing.",
+          color = palette.muted,
+          fontSize = 13.5.sp,
+          lineHeight = 19.sp,
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            showPermissionDialog = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+              val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+              )
+              runCatching { unknownSourcesLauncher.launch(settingsIntent) }
+                .onFailure { onShowToast("Open Settings > Install unknown apps > QRStudio.") }
+            }
+          },
+          modifier = Modifier.testTag("update_permission_settings_btn"),
+        ) {
+          Text("Open Settings", color = palette.accent, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = {
+            showPermissionDialog = false
+            pendingPermissionReady = null
+          },
+        ) {
+          Text(strings.cancel, color = palette.muted)
+        }
+      },
+    )
+  }
+
   pendingConflict?.let { conflict ->
     UpdateConflictDialog(
       conflict = conflict,
@@ -319,18 +448,233 @@ fun UpdateBottomSheet(
         }
         runCatching {
           context.startActivity(uninstallIntent)
-          onShowToast("After uninstalling, install ${conflict.fileName} from Downloads.")
+          val msg = if (conflict.savedToDownloads) {
+            "After uninstalling, install ${conflict.fileName} from Downloads."
+          } else {
+            "After uninstalling, download and install ${conflict.fileName} from GitHub Releases."
+          }
+          onShowToast(msg)
         }.onFailure {
           onShowToast("Uninstall QRStudio first, then open ${conflict.fileName} in Downloads.")
         }
       },
       onInstallAnyway = {
-        val uri = conflict.apkUri
+        val file = conflict.apkFile
+        val currentReady = downloadState as? UpdateDownloadState.ReadyToInstall
         pendingConflict = null
-        launchApkInstaller(context.applicationContext, uri, onShowToast)
+        if (currentReady != null) {
+          beginInstallOrPrompt(currentReady, bypassConflict = true)
+        } else {
+          launchApkInstallerFromFile(context, file, onShowToast)
+        }
       },
       onDismiss = { pendingConflict = null },
     )
+  }
+}
+
+@Composable
+private fun UpdateDownloadProgressCard(
+  downloadState: UpdateDownloadState,
+  cardColor: Color,
+  onCancel: () -> Unit,
+  onInstall: (UpdateDownloadState.ReadyToInstall) -> Unit,
+  onRetry: (UpdateDownloadState.Failed) -> Unit,
+  onDismissError: () -> Unit,
+) {
+  val palette = qrPalette
+
+  Surface(
+    shape = RoundedCornerShape(20.dp),
+    color = cardColor,
+    border = qrCardBorder(),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("update_download_progress_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      when (downloadState) {
+        is UpdateDownloadState.Preparing -> {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              text = "Preparing ${downloadState.fileName}\u2026",
+              color = palette.text,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.weight(1f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("update_cancel_download_btn")) {
+              Text("Cancel", color = palette.muted, fontWeight = FontWeight.SemiBold)
+            }
+          }
+          LinearProgressIndicator(
+            color = palette.accent,
+            trackColor = palette.line,
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(6.dp)
+              .clip(CircleShape),
+          )
+        }
+
+        is UpdateDownloadState.Downloading -> {
+          val fraction = downloadState.progressFraction
+          val pctLabel = fraction?.let { "${(it * 100).toInt()}%" } ?: "Downloading"
+          val sizeLabel = if (downloadState.totalBytes > 0L) {
+            "${ApkUpdateDownloader.formatBytes(downloadState.downloadedBytes)} / ${ApkUpdateDownloader.formatBytes(downloadState.totalBytes)}"
+          } else {
+            ApkUpdateDownloader.formatBytes(downloadState.downloadedBytes)
+          }
+          val speedLabel = if (downloadState.speedBytesPerSec > 0L) {
+            " \u00b7 ${ApkUpdateDownloader.formatBytes(downloadState.speedBytesPerSec)}/s"
+          } else {
+            ""
+          }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Downloading ${downloadState.fileName}",
+                color = palette.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = "$pctLabel \u00b7 $sizeLabel$speedLabel",
+                color = palette.muted,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+              )
+            }
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("update_cancel_download_btn")) {
+              Text("Cancel", color = palette.danger, fontWeight = FontWeight.SemiBold)
+            }
+          }
+          if (fraction != null) {
+            LinearProgressIndicator(
+              progress = { fraction },
+              color = palette.accent,
+              trackColor = palette.line,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(CircleShape),
+            )
+          } else {
+            LinearProgressIndicator(
+              color = palette.accent,
+              trackColor = palette.line,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(CircleShape),
+            )
+          }
+        }
+
+        is UpdateDownloadState.Verifying -> {
+          Text(
+            text = "Verifying ${downloadState.fileName}\u2026",
+            color = palette.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+          )
+          LinearProgressIndicator(
+            color = palette.accent,
+            trackColor = palette.line,
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(6.dp)
+              .clip(CircleShape),
+          )
+        }
+
+        is UpdateDownloadState.ReadyToInstall -> {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Ready to install ${downloadState.fileName}",
+                color = palette.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              val sub = buildString {
+                if (downloadState.sha256Verified) append("SHA-256 verified \u00b7 ")
+                append(
+                  when (downloadState.compatibility) {
+                    is ApkCompatibilityResult.Compatible -> "Signature & package matched"
+                    is ApkCompatibilityResult.SignatureMismatch -> "Different signing key detected"
+                    is ApkCompatibilityResult.PackageNameMismatch -> "Different package ID detected"
+                    is ApkCompatibilityResult.VersionDowngrade -> "Older build version detected"
+                    is ApkCompatibilityResult.Unverified -> "Package ready"
+                  },
+                )
+              }
+              Text(
+                text = sub,
+                color = palette.muted,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+              )
+            }
+          }
+          Button(
+            onClick = { onInstall(downloadState) },
+            colors = ButtonDefaults.buttonColors(
+              containerColor = palette.accent,
+              contentColor = Color.White,
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .minimumInteractiveComponentSize()
+              .testTag("update_install_ready_button"),
+          ) {
+            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Install update", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+          }
+        }
+
+        is UpdateDownloadState.Failed -> {
+          Text(
+            text = downloadState.message,
+            color = palette.danger,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+              onClick = { onRetry(downloadState) },
+              colors = ButtonDefaults.buttonColors(
+                containerColor = palette.accent,
+                contentColor = Color.White,
+              ),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .testTag("update_retry_download_btn"),
+            ) {
+              Text("Retry download", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+            }
+            TextButton(onClick = onDismissError) {
+              Text("Dismiss", color = palette.muted)
+            }
+          }
+        }
+
+        UpdateDownloadState.Idle -> Unit
+      }
+    }
   }
 }
 
@@ -344,13 +688,19 @@ private fun UpdateConflictDialog(
   val palette = qrPalette
   val strings = appStrings
 
+  val downloadsNote = if (conflict.savedToDownloads) {
+    "A copy of ${conflict.fileName} has been saved in your Downloads folder so you can tap it right after uninstalling."
+  } else {
+    "After uninstalling, install ${conflict.fileName} from your Downloads folder or GitHub Releases."
+  }
+
   val (title, details) = when (val res = conflict.result) {
     is ApkCompatibilityResult.SignatureMismatch -> {
       "Signing key mismatch" to
-        "The downloaded update (${res.candidate.versionName}) was signed with a different certificate than your installed build (${res.installed.versionName}).\n\n" +
+        "The downloaded update (v${res.candidate.versionName}) was signed with a different certificate than your installed build (v${res.installed.versionName}).\n\n" +
         "Installed key: ${res.installed.shortFingerprint()}\n" +
         "Update key: ${res.candidate.shortFingerprint()}\n\n" +
-        "Android cannot overwrite an app signed with a different key. Uninstall this build once, then install ${conflict.fileName} from Downloads. Future updates from the same release track will install directly."
+        "Android cannot overwrite an app signed with a different key. Uninstall this build once, then install ${conflict.fileName}. $downloadsNote All future updates from GitHub will then install directly inside the app."
     }
     is ApkCompatibilityResult.PackageNameMismatch -> {
       "Different package ID" to
@@ -362,7 +712,7 @@ private fun UpdateConflictDialog(
     }
     else -> {
       "Update package conflict" to
-        "Android may reject installing ${conflict.fileName} over the current build. Uninstall this build once, then open ${conflict.fileName} from Downloads."
+        "Android may reject installing ${conflict.fileName} over the current build. $downloadsNote"
     }
   }
 
@@ -1432,114 +1782,29 @@ private fun openExternalUrl(context: Context, url: String) {
   runCatching { context.startActivity(intent) }
 }
 
-private fun launchApkInstaller(
-  appContext: Context,
-  uri: Uri,
-  onShowToast: (String) -> Unit,
-) {
-  runCatching {
-    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-      setDataAndType(uri, "application/vnd.android.package-archive")
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    appContext.startActivity(installIntent)
-    onShowToast("Opening Package Installer...")
-  }.onFailure {
-    onShowToast("Download complete. Open the APK in Downloads.")
+private fun canRequestPackageInstalls(context: Context): Boolean {
+  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    context.packageManager.canRequestPackageInstalls()
+  } else {
+    true
   }
 }
 
-private fun downloadApkOrOpen(
+private fun launchApkInstallerFromFile(
   context: Context,
-  url: String,
-  releaseTag: String = "",
-  apiAssetUrl: String? = null,
+  apkFile: File,
   onShowToast: (String) -> Unit,
-  onConflictDetected: (PendingUpdateConflict) -> Unit,
 ) {
-  if (url.isBlank()) return
-  val isDirectAsset = url.endsWith(".apk", ignoreCase = true) ||
-    url.contains("/releases/download/", ignoreCase = true) ||
-    !apiAssetUrl.isNullOrBlank()
-  if (!isDirectAsset) {
-    openExternalUrl(context, url)
-    onShowToast("Opening release page...")
-    return
-  }
-
-  val safeTag = releaseTag.trim()
-    .replace(Regex("[^A-Za-z0-9._-]"), "")
-    .ifBlank { "update" }
-  val fileName = "QRStudio-$safeTag.apk"
-
-  try {
-    val request = DownloadManager.Request(Uri.parse(url)).apply {
-      setTitle("QRStudio $safeTag")
-      setDescription("Downloading update package...")
-      setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-      setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-      setAllowedOverMetered(true)
-      setAllowedOverRoaming(true)
+  runCatching {
+    val uri = ApkUpdateDownloader.getInstallUri(context, apkFile)
+    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, "application/vnd.android.package-archive")
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    val downloadId = dm.enqueue(request)
-    onShowToast("Downloading $fileName...")
-
-    val appContext = context.applicationContext
-    val receiver = object : BroadcastReceiver() {
-      override fun onReceive(ctx: Context, intent: Intent) {
-        val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
-        if (id != downloadId) return
-        runCatching { appContext.unregisterReceiver(this) }
-
-        val status = runCatching {
-          dm.query(DownloadManager.Query().setFilterById(downloadId))?.use { cursor ->
-            if (cursor.moveToFirst()) {
-              cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            } else {
-              DownloadManager.STATUS_FAILED
-            }
-          } ?: DownloadManager.STATUS_FAILED
-        }.getOrDefault(DownloadManager.STATUS_FAILED)
-
-        if (status != DownloadManager.STATUS_SUCCESSFUL) {
-          onShowToast("Download failed. Please try again.")
-          return
-        }
-
-        val uri = dm.getUriForDownloadedFile(downloadId)
-        if (uri == null) {
-          onShowToast("Download complete. Open $fileName in Downloads.")
-          return
-        }
-
-        CoroutineScope(Dispatchers.IO).launch {
-          val compat = ApkCompatibilityChecker.inspectDownloadedApk(appContext, uri)
-          withContext(Dispatchers.Main) {
-            when (compat) {
-              is ApkCompatibilityResult.Compatible,
-              is ApkCompatibilityResult.Unverified,
-              -> launchApkInstaller(appContext, uri, onShowToast)
-
-              is ApkCompatibilityResult.SignatureMismatch,
-              is ApkCompatibilityResult.PackageNameMismatch,
-              is ApkCompatibilityResult.VersionDowngrade,
-              -> onConflictDetected(PendingUpdateConflict(compat, uri, fileName))
-            }
-          }
-        }
-      }
-    }
-    val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-    } else {
-      @Suppress("UnspecifiedRegisterReceiverFlag")
-      appContext.registerReceiver(receiver, filter)
-    }
-  } catch (e: Exception) {
-    openExternalUrl(context, url)
-    onShowToast("Opening download...")
+    context.startActivity(installIntent)
+    onShowToast("Opening Package Installer...")
+  }.onFailure {
+    onShowToast("Could not open Package Installer. Check install permissions.")
   }
 }

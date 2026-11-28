@@ -19,6 +19,7 @@ import com.example.ui.theme.QrThemes
 import com.example.update.ApkCompatibilityChecker
 import com.example.update.ApkCompatibilityResult
 import com.example.update.ApkPackageInfo
+import com.example.update.ApkUpdateDownloader
 import com.example.update.GitHubApiResult
 import com.example.update.GitHubUpdateRepository
 import com.example.update.GitHubUpdateService
@@ -431,6 +432,39 @@ class QrEngineAndExportTest {
     val downgrade = installed.copy(versionName = "1.1.0", versionCode = 4L)
     assertTrue(
       ApkCompatibilityChecker.evaluateCompatibility(installed, downgrade) is ApkCompatibilityResult.VersionDowngrade,
+    )
+
+    val sameVersionReinstall = installed.copy(versionName = "1.1.2", versionCode = 6L)
+    assertTrue(
+      ApkCompatibilityChecker.evaluateCompatibility(sameVersionReinstall, sameVersionReinstall) is ApkCompatibilityResult.Compatible,
+    )
+  }
+
+  @Test
+  fun `asset picker prioritizes versioned QRStudio apk and matches build track`() {
+    val mixedAssets = listOf(
+      ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
+      ReleaseAsset("app-debug.apk", "https://dl/app-debug.apk", 42_000_000L),
+      ReleaseAsset("QRStudio-v1.1.2.apk", "https://dl/QRStudio-v1.1.2.apk", 44_000_000L),
+      ReleaseAsset("QRStudio-v1.1.2.apk.sha256", "https://dl/QRStudio-v1.1.2.apk.sha256", 86L),
+    )
+    val picked = GitHubUpdateService.pickBestAsset(mixedAssets, preferDebug = true, preferredTag = "v1.1.2")
+    assertEquals("QRStudio-v1.1.2.apk", picked?.name)
+
+    val legacyAssets = listOf(
+      ReleaseAsset("app-release.apk", "https://dl/app-release.apk", 40_000_000L),
+      ReleaseAsset("app-debug.apk", "https://dl/app-debug.apk", 42_000_000L),
+    )
+    assertEquals("app-debug.apk", GitHubUpdateService.pickBestAsset(legacyAssets, preferDebug = true)?.name)
+    assertEquals("app-release.apk", GitHubUpdateService.pickBestAsset(legacyAssets, preferDebug = false)?.name)
+
+    assertEquals("QRStudio-v1.1.2.apk", ApkUpdateDownloader.buildApkFileName("1.1.2"))
+    assertEquals("QRStudio-v1.1.2.apk", ApkUpdateDownloader.buildApkFileName("v1.1.2"))
+    assertEquals(
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      ApkUpdateDownloader.parseExpectedSha256(
+        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF  QRStudio-v1.1.2.apk\n",
+      ),
     )
   }
 }

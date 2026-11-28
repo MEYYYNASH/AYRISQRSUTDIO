@@ -176,6 +176,7 @@ class GitHubUpdateRepository(
         latestReleaseTag = latestRelease?.tagName,
         latestDownloadUrl = latestRelease?.downloadUrl,
         latestApiAssetUrl = latestRelease?.apiAssetUrl,
+        latestSha256Url = latestRelease?.sha256DownloadUrl,
         statusMessage = statusMsg,
         lastCheckedLabel = "Last checked ${formatCheckedTime(nowEpochMs)}",
         buildPillLabel = pillLabel,

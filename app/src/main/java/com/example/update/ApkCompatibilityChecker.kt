@@ -98,11 +98,40 @@ object ApkCompatibilityChecker {
     }
   }
 
+  fun inspectApkFile(
+    context: Context,
+    apkFile: File,
+  ): ApkCompatibilityResult {
+    val installed = getInstalledAppInfo(context)
+    return try {
+      if (!apkFile.exists() || apkFile.length() == 0L) {
+        return ApkCompatibilityResult.Unverified("Downloaded APK file is missing or empty.")
+      }
+      val pm = context.packageManager
+      val archiveInfo = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        pm.getPackageArchiveInfo(
+          apkFile.absolutePath,
+          PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+        )
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        @Suppress("DEPRECATION")
+        pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+      } else {
+        @Suppress("DEPRECATION")
+        pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+      }) ?: return ApkCompatibilityResult.Unverified("Downloaded file is not a valid Android APK.")
+
+      val candidate = extractPackageInfo(archiveInfo)
+      evaluateCompatibility(installed, candidate)
+    } catch (e: Exception) {
+      ApkCompatibilityResult.Unverified(e.message ?: "Verification skipped.")
+    }
+  }
+
   fun inspectDownloadedApk(
     context: Context,
     downloadedUri: Uri,
   ): ApkCompatibilityResult {
-    val installed = getInstalledAppInfo(context)
     val tempDir = File(context.cacheDir, "updates").apply { mkdirs() }
     val tempFile = File(tempDir, "verify_update_${System.currentTimeMillis()}.apk")
     return try {
@@ -115,23 +144,7 @@ object ApkCompatibilityChecker {
       if (!copied || !tempFile.exists() || tempFile.length() == 0L) {
         return ApkCompatibilityResult.Unverified("Could not read downloaded APK for verification.")
       }
-
-      val pm = context.packageManager
-      val archiveInfo = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        pm.getPackageArchiveInfo(
-          tempFile.absolutePath,
-          PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
-        )
-      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        @Suppress("DEPRECATION")
-        pm.getPackageArchiveInfo(tempFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
-      } else {
-        @Suppress("DEPRECATION")
-        pm.getPackageArchiveInfo(tempFile.absolutePath, PackageManager.GET_SIGNATURES)
-      }) ?: return ApkCompatibilityResult.Unverified("Downloaded file is not a valid Android APK.")
-
-      val candidate = extractPackageInfo(archiveInfo)
-      evaluateCompatibility(installed, candidate)
+      inspectApkFile(context, tempFile)
     } catch (e: Exception) {
       ApkCompatibilityResult.Unverified(e.message ?: "Verification skipped.")
     } finally {
