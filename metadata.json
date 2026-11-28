@@ -1,0 +1,6 @@
+{
+  "name": "QRStudio",
+  "description": "Offline-first QR code creator, designer, and scanner with Dynamic Island navigation, custom styles, batch CSV generation, and PNG/SVG/PDF export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
