@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build APK & Release
@@ -18,6 +22,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: version
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+            TAG="v${VER:-1.1.0}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $TAG"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -59,43 +75,45 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          rm -rf release-assets
+          mkdir -p release-assets
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             export KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks"
             echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
             ./gradlew :app:assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk release-assets/app-release.apk
           else
             echo "Release signing secrets not configured; building debug APK for release channel."
             ./gradlew :app:assembleDebug --no-daemon
-            mkdir -p app/build/outputs/apk/release
-            cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk
+            cp app/build/outputs/apk/debug/app-debug.apk release-assets/app-release.apk
           fi
 
       - name: Generate SHA-256 Checksums
         run: |
-          cd app/build/outputs/apk
-          find . -name "*.apk" -exec sha256sum {} \; > app-release.apk.sha256 || true
-          mkdir -p release
-          cp app-release.apk.sha256 release/ || true
+          cd release-assets
+          sha256sum app-release.apk > app-release.apk.sha256
+          ls -la
 
       - name: Upload APK & Checksum artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: QRStudio-release-artifacts
+          name: QRStudio-${{ steps.version.outputs.tag }}-artifacts
           path: |
-            app/build/outputs/apk/**/*.apk
-            app/build/outputs/apk/**/*.sha256
+            release-assets/app-release.apk
+            release-assets/app-release.apk.sha256
           if-no-files-found: error
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.2' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'QRStudio v1.0.2 (Automated Release)' }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: QRStudio ${{ steps.version.outputs.tag }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            app/build/outputs/apk/**/*.apk
-            app/build/outputs/apk/**/*.sha256
+            release-assets/app-release.apk
+            release-assets/app-release.apk.sha256
           draft: false
-          prerelease: ${{ contains(github.ref, 'beta') || contains(github.ref, 'rc') }}
+          prerelease: ${{ contains(steps.version.outputs.tag, 'beta') || contains(steps.version.outputs.tag, 'rc') || contains(steps.version.outputs.tag, 'alpha') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
