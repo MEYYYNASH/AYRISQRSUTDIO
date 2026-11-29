@@ -99,63 +99,57 @@ jobs:
           echo "build_timestamp_ms=${BUILD_TIMESTAMP_MS}" >> "$GITHUB_OUTPUT"
           echo "Resolved release: tag=${RELEASE_TAG}, versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}, releaseDate=${RELEASE_DATE}, timestampMs=${BUILD_TIMESTAMP_MS}"
 
-      - name: Restore cached upload keystore
-        uses: actions/cache@v4
-        with:
-          path: my-upload-key.jks
-          key: ayrisqrsutdio-upload-keystore-v1
-
-      - name: Ensure signing keystores exist
+      - name: Ensure deterministic signing keystores exist
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           SECRET_DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          # 1) Decode debug.keystore if debug.keystore.base64 (or secret) is available
+          # 1) Decode deterministic debug.keystore from committed debug.keystore.base64 (or secret)
           if [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
             echo "Decoding debug.keystore from debug.keystore.base64"
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ -n "$SECRET_DEBUG_KEYSTORE_BASE64" ]; then
             echo "Decoding debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
             printf '%s' "$SECRET_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
-          elif [ ! -s debug.keystore ]; then
-            echo "Generating fallback debug.keystore"
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storetype PKCS12 \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=AYRISQRSUTDIO Debug,O=AYRISQRSUTDIO,C=US"
+          else
+            echo "ERROR: debug.keystore.base64 is missing and DEBUG_KEYSTORE_BASE64 secret is not set."
+            exit 1
           fi
 
-          # 2) Ensure release upload keystore (my-upload-key.jks, alias 'upload') exists
+          # 2) Build deterministic release upload keystore (my-upload-key.jks, alias 'upload').
+          #    When RELEASE_KEYSTORE_BASE64 secret is not provided, import the committed
+          #    debug.keystore keypair into alias 'upload' so EVERY GitHub Release and AI Studio
+          #    APK is signed with the exact same certificate (no random keys, no cache misses,
+          #    seamless in-place OTA updates forever).
           KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
-          STORE_PASS="${SECRET_STORE_PASSWORD:-ayrisqrsutdio-release}"
-          KEY_PASS="${SECRET_KEY_PASSWORD:-$STORE_PASS}"
+          rm -f "$KEYSTORE_FILE"
 
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
             echo "Decoding upload keystore from RELEASE_KEYSTORE_BASE64 secret"
             printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_FILE"
-          elif [ -s "$KEYSTORE_FILE" ]; then
-            echo "Using cached upload keystore at $KEYSTORE_FILE"
+            STORE_PASS="${SECRET_STORE_PASSWORD:?STORE_PASSWORD secret is required when RELEASE_KEYSTORE_BASE64 is set}"
+            KEY_PASS="${SECRET_KEY_PASSWORD:-$STORE_PASS}"
           else
-            echo "Generating upload keystore at $KEYSTORE_FILE (cached for consistent future updates)"
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_FILE" \
-              -storetype PKCS12 \
-              -storepass "$STORE_PASS" \
-              -alias upload \
-              -keypass "$KEY_PASS" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=AYRISQRSUTDIO Release,O=AYRISQRSUTDIO,C=US"
+            echo "Deriving deterministic upload keystore from debug.keystore (alias androiddebugkey -> upload)"
+            STORE_PASS="android"
+            KEY_PASS="android"
+            keytool -importkeystore \
+              -srckeystore debug.keystore \
+              -srcstorepass android \
+              -srcalias androiddebugkey \
+              -srckeypass android \
+              -destkeystore "$KEYSTORE_FILE" \
+              -deststoretype PKCS12 \
+              -deststorepass "$STORE_PASS" \
+              -destalias upload \
+              -destkeypass "$KEY_PASS" \
+              -noprompt
           fi
+
+          echo "Release signing certificate fingerprint:"
+          keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" -alias upload | grep -E "Alias name|Owner:|SHA256:" || true
 
           echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
           echo "STORE_PASSWORD=${STORE_PASS}" >> "$GITHUB_ENV"
