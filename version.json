@@ -2,10 +2,10 @@
   "versionName": "1.1.6",
   "versionCode": 10,
   "releaseDate": "2026-12-10",
-  "releaseTimestampMs": 1796916000000,
+  "releaseTimestampMs": 1796917389224,
   "apkUrl": "https://github.com/MEYYYNASH/AYRISQRSUTDIO/releases/download/v1.1.6/AYRISQRSUTDIO-v1.1.6.apk",
-  "sha256": "",
+  "sha256": "8e512a550c7c049fc47d0a13a4bfc6475dca176e25a30e43fba75c1d4e8d6f97",
   "mandatory": false,
-  "notes": "- feat: new minimalist AYRIS electric neon-lime adaptive app icon\n- fix: prevent crashes when opening History, switching from Scanner, or tapping malformed QR records",
+  "notes": "- fix: Improve QR payload parsing safety and share handling\n- ci: implement upload keystore caching in release workflow\n- ci: enforce deterministic keystore usage",
   "releasePageUrl": "https://github.com/MEYYYNASH/AYRISQRSUTDIO/releases/tag/v1.1.6"
 }
