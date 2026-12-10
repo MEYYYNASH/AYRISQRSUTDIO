@@ -526,7 +526,7 @@ private fun HistoryIslandToolRow(
           .height(38.dp)
           .clip(RoundedCornerShape(19.dp))
           .background(bg)
-          .qrPressFeedback { onSelect(filter) }
+          .clickable { onSelect(filter) }
           .testTag("island_history_${filter.name.lowercase()}"),
         contentAlignment = Alignment.Center,
       ) {

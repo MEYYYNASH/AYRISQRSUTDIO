@@ -37,55 +37,61 @@ object QrPayloadParser {
 
   fun parse(raw: String): ParsedQrContent {
     val trimmed = raw.trim()
-    return when {
-      trimmed.startsWith("WIFI:", ignoreCase = true) -> parseWifi(trimmed)
-      trimmed.startsWith("BEGIN:VCARD", ignoreCase = true) -> parseVCard(trimmed)
-      trimmed.startsWith("BEGIN:VCALENDAR", ignoreCase = true) -> parseEvent(trimmed)
-      trimmed.startsWith("tel:", ignoreCase = true) -> {
-        val num = trimmed.substring(4).trim()
-        ParsedQrContent(
-          detectedType = QrType.PHONE,
+    return try {
+      when {
+        trimmed.startsWith("WIFI:", ignoreCase = true) -> parseWifi(trimmed)
+        trimmed.startsWith("BEGIN:VCARD", ignoreCase = true) -> parseVCard(trimmed)
+        trimmed.startsWith("BEGIN:VCALENDAR", ignoreCase = true) -> parseEvent(trimmed)
+        trimmed.startsWith("tel:", ignoreCase = true) -> {
+          val num = trimmed.substring(4).trim()
+          ParsedQrContent(
+            detectedType = QrType.PHONE,
+            rawPayload = trimmed,
+            title = num.ifEmpty { "Phone" },
+            summaryLines = listOf("Phone" to num),
+            phoneNumber = num,
+          )
+        }
+        trimmed.startsWith("SMSTO:", ignoreCase = true) || trimmed.startsWith("sms:", ignoreCase = true) -> {
+          val body = trimmed.substringAfter(":")
+          val num = body.substringBefore(":")
+          val msg = body.substringAfter(":", "")
+          ParsedQrContent(
+            detectedType = QrType.SMS,
+            rawPayload = trimmed,
+            title = num.ifEmpty { "SMS" },
+            summaryLines = buildList {
+              add("Phone" to num)
+              if (msg.isNotEmpty()) add("Message" to msg)
+            },
+            phoneNumber = num,
+            smsMessage = msg,
+          )
+        }
+        trimmed.startsWith("mailto:", ignoreCase = true) -> parseMailto(trimmed)
+        trimmed.startsWith("geo:", ignoreCase = true) -> parseGeo(trimmed)
+        trimmed.startsWith("upi://", ignoreCase = true) -> ParsedQrContent(
+          detectedType = QrType.PAYMENT,
           rawPayload = trimmed,
-          title = num,
-          summaryLines = listOf("Phone" to num),
-          phoneNumber = num,
+          title = "UPI Payment",
+          summaryLines = listOf("Payment URI" to trimmed),
         )
+        trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true) -> {
+          parseWebUrl(trimmed)
+        }
+        else -> fallbackTextContent(trimmed)
       }
-      trimmed.startsWith("SMSTO:", ignoreCase = true) || trimmed.startsWith("sms:", ignoreCase = true) -> {
-        val body = trimmed.substringAfter(":")
-        val num = body.substringBefore(":")
-        val msg = body.substringAfter(":", "")
-        ParsedQrContent(
-          detectedType = QrType.SMS,
-          rawPayload = trimmed,
-          title = num,
-          summaryLines = buildList {
-            add("Phone" to num)
-            if (msg.isNotEmpty()) add("Message" to msg)
-          },
-          phoneNumber = num,
-          smsMessage = msg,
-        )
-      }
-      trimmed.startsWith("mailto:", ignoreCase = true) -> parseMailto(trimmed)
-      trimmed.startsWith("geo:", ignoreCase = true) -> parseGeo(trimmed)
-      trimmed.startsWith("upi://", ignoreCase = true) -> ParsedQrContent(
-        detectedType = QrType.PAYMENT,
-        rawPayload = trimmed,
-        title = "UPI Payment",
-        summaryLines = listOf("Payment URI" to trimmed),
-      )
-      trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true) -> {
-        parseWebUrl(trimmed)
-      }
-      else -> ParsedQrContent(
-        detectedType = QrType.TEXT,
-        rawPayload = trimmed,
-        title = trimmed.lineSequence().firstOrNull()?.take(36).orEmpty().ifEmpty { "Text" },
-        summaryLines = listOf("Content" to trimmed),
-      )
+    } catch (_: Throwable) {
+      fallbackTextContent(trimmed)
     }
   }
+
+  private fun fallbackTextContent(trimmed: String): ParsedQrContent = ParsedQrContent(
+    detectedType = QrType.TEXT,
+    rawPayload = trimmed,
+    title = trimmed.lineSequence().firstOrNull()?.take(36).orEmpty().ifEmpty { "Text" },
+    summaryLines = listOf("Content" to trimmed.ifEmpty { "(Empty)" }),
+  )
 
   private fun parseWifi(raw: String): ParsedQrContent {
     val ssid = extractWifiField(raw, "S")
@@ -109,13 +115,43 @@ object QrPayloadParser {
   }
 
   private fun extractWifiField(raw: String, key: String): String {
-    val regex = Regex("(?:^|;)$key:((?:\\\\.|[^;])*)")
-    val match = regex.find(raw.removePrefix("WIFI:")) ?: return ""
-    return match.groupValues[1]
-      .replace("\\;", ";")
-      .replace("\\,", ",")
-      .replace("\\:", ":")
-      .replace("\\\\", "\\")
+    val body = if (raw.startsWith("WIFI:", ignoreCase = true)) raw.substring(5) else raw
+    val keyPrefix = "$key:"
+    var i = 0
+    val len = body.length
+    while (i < len) {
+      val atStart = i == 0 || body[i - 1] == ';'
+      if (atStart && body.regionMatches(i, keyPrefix, 0, keyPrefix.length, ignoreCase = true)) {
+        i += keyPrefix.length
+        val sb = StringBuilder()
+        while (i < len) {
+          val c = body[i]
+          if (c == '\\' && i + 1 < len) {
+            sb.append(body[i + 1])
+            i += 2
+          } else if (c == ';') {
+            break
+          } else {
+            sb.append(c)
+            i++
+          }
+        }
+        return sb.toString()
+      }
+      // Advance to the next unescaped ';'
+      while (i < len) {
+        val c = body[i]
+        if (c == '\\' && i + 1 < len) {
+          i += 2
+        } else if (c == ';') {
+          i++
+          break
+        } else {
+          i++
+        }
+      }
+    }
+    return ""
   }
 
   private fun parseVCard(raw: String): ParsedQrContent {

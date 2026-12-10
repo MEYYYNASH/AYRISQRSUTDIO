@@ -6,16 +6,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -23,7 +19,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,8 +35,6 @@ import com.example.ui.ActiveOverlay
 import com.example.ui.MainTab
 import com.example.ui.MainViewModel
 import com.example.ui.components.DynamicIslandNavigation
-import com.example.ui.components.LocalAnimatedVisibilityScope
-import com.example.ui.components.LocalSharedTransitionScope
 import com.example.ui.components.QrMotion
 import com.example.ui.components.QrToastHost
 import com.example.ui.components.ThemePickerSheet
@@ -87,7 +80,6 @@ class MainActivity : ComponentActivity() {
   }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun QrStudioRoot(viewModel: MainViewModel) {
   // Collect ONLY root navigation & theme state here so high-frequency state changes
@@ -120,17 +112,22 @@ fun QrStudioRoot(viewModel: MainViewModel) {
     val shareRecordImage: (QrRecordEntity) -> Unit = remember(context, viewModel, scope) {
       { rec ->
         scope.launch {
-          val res = QrExporter.exportSingleToCache(
-            context = context,
-            fileNameBase = rec.name,
-            payload = rec.rawPayload,
-            design = rec.designConfig(),
-            format = ExportFormat.PNG,
-            pngResolutionPx = 1024,
-          )
-          res.shareUri?.let { uri ->
-            QrExporter.shareUri(context, uri, "image/png", rec.name)
-          } ?: viewModel.showToast("Could not share QR", isError = true)
+          runCatching {
+            val res = QrExporter.exportSingleToCache(
+              context = context,
+              fileNameBase = rec.name,
+              payload = rec.rawPayload,
+              design = rec.designConfig(),
+              format = ExportFormat.PNG,
+              pngResolutionPx = 1024,
+            )
+            val uri = res.shareUri
+            if (uri == null || !QrExporter.shareUri(context, uri, "image/png", rec.name)) {
+              viewModel.showToast("Could not share QR", isError = true)
+            }
+          }.onFailure {
+            viewModel.showToast("Could not share QR", isError = true)
+          }
         }
       }
     }
@@ -421,6 +418,7 @@ private fun HistoryRoute(
     onCreateQrClick = { viewModel.selectTab(MainTab.CREATE) },
     onScanQrClick = { viewModel.selectTab(MainTab.SCAN) },
     onScrollDirectionChanged = viewModel::setIslandToolsVisible,
+    onNavigateBack = { viewModel.selectTab(MainTab.HOME) },
   )
 }
 

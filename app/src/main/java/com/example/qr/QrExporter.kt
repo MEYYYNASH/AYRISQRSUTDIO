@@ -1,5 +1,7 @@
 package com.example.qr
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -450,13 +452,25 @@ object QrExporter {
     pdf.close()
   }
 
-  fun shareUri(context: Context, uri: Uri, mimeType: String, title: String) {
-    val intent = Intent(Intent.ACTION_SEND).apply {
-      type = mimeType
-      putExtra(Intent.EXTRA_STREAM, uri)
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+  fun shareUri(context: Context, uri: Uri, mimeType: String, title: String): Boolean {
+    return try {
+      val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(title, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      val chooser = Intent.createChooser(intent, title).apply {
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (context !is Activity) {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      }
+      context.startActivity(chooser)
+      true
+    } catch (_: Throwable) {
+      false
     }
-    context.startActivity(Intent.createChooser(intent, title))
   }
 
   private fun argbToSvgHex(argb: Int): String = String.format("#%06X", 0xFFFFFF and argb)

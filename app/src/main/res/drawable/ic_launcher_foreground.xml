@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/qrstudio_icon_fg"
+        android:drawable="@drawable/ayris_app_icon_1796915712167"
         android:gravity="center" />
 </layer-list>

@@ -70,6 +70,7 @@ import com.example.qr.QrMatrix
 import com.example.qr.QrReadabilityChecker
 import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.isReducedMotion
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -152,15 +153,23 @@ fun QrCodePreviewCard(
       return@LaunchedEffect
     }
     val bmp = withContext(Dispatchers.Default) {
-      QrBitmapRenderer.renderBitmap(
-        matrix = matrix,
-        design = coreDesign,
-        widthPx = 480,
-        context = if (!coreDesign.customLogoUri.isNullOrBlank() || !coreDesign.backgroundImageUri.isNullOrBlank()) context else null,
-      ).asImageBitmap()
+      try {
+        QrBitmapRenderer.renderBitmap(
+          matrix = matrix,
+          design = coreDesign,
+          widthPx = 480,
+          context = if (!coreDesign.customLogoUri.isNullOrBlank() || !coreDesign.backgroundImageUri.isNullOrBlank()) context else null,
+        ).asImageBitmap()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        null
+      }
     }
-    QrPreviewBitmapCache.put(previewKey, bmp)
-    renderedPreview = bmp
+    if (bmp != null) {
+      QrPreviewBitmapCache.put(previewKey, bmp)
+      renderedPreview = bmp
+    }
   }
 
   val frameShape = when (design.frameStyle) {
@@ -688,15 +697,21 @@ fun QrThumbnail(
   val thumbnailBitmap by produceState<ImageBitmap?>(initialValue = cached, key1 = cacheKey) {
     if (value != null) return@produceState
     val rendered = withContext(Dispatchers.Default) {
-      val matrix = QrEngine.encode(safePayload, design.effectiveErrorCorrectionIsHigh) ?: return@withContext null
-      val thumbDesign = design.copy(
-        quietZoneModules = 2,
-        captionText = "",
-        frameStyle = QrFrameStyle.NONE,
-        backgroundImageUri = null,
-        customLogoUri = null,
-      )
-      QrBitmapRenderer.renderBitmap(matrix, thumbDesign, widthPx = 144, context = null).asImageBitmap()
+      try {
+        val matrix = QrEngine.encode(safePayload, design.effectiveErrorCorrectionIsHigh) ?: return@withContext null
+        val thumbDesign = design.copy(
+          quietZoneModules = 2,
+          captionText = "",
+          frameStyle = QrFrameStyle.NONE,
+          backgroundImageUri = null,
+          customLogoUri = null,
+        )
+        QrBitmapRenderer.renderBitmap(matrix, thumbDesign, widthPx = 144, context = null).asImageBitmap()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Throwable) {
+        null
+      }
     }
     if (rendered != null) {
       QrThumbnailCache.put(cacheKey, rendered)

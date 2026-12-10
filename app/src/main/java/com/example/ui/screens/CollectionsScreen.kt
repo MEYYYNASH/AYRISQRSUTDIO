@@ -2,8 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,7 +46,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,8 +62,6 @@ import androidx.compose.ui.unit.sp
 import com.example.data.CollectionWithItems
 import com.example.data.QrCollectionEntity
 import com.example.data.QrRecordEntity
-import com.example.ui.components.LocalAnimatedVisibilityScope
-import com.example.ui.components.LocalSharedTransitionScope
 import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
@@ -78,7 +73,6 @@ import com.example.ui.theme.qrCardBorder
 import com.example.ui.theme.qrCardElevation
 import com.example.ui.theme.qrPalette
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun CollectionsScreen(
   collections: List<CollectionWithItems>,
@@ -217,7 +211,6 @@ fun CollectionsScreen(
               color = palette.card,
               border = qrCardBorder(),
               modifier = Modifier
-                .animateItem()
                 .qrSharedBounds(QrSharedKeys.collectionCard(colWithItems.collection.id))
                 .qrCardElevation(RoundedCornerShape(20.dp), 8.dp)
                 .qrPressFeedback { selectedCollectionId = colWithItems.collection.id },
@@ -365,7 +358,6 @@ fun CollectionsScreen(
               color = palette.card,
               border = qrCardBorder(),
               modifier = Modifier
-                .animateItem()
                 .fillMaxWidth()
                 .qrCardElevation(RoundedCornerShape(18.dp), 6.dp)
                 .qrPressFeedback { onOpenRecord(item) },

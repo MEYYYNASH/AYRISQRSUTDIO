@@ -687,85 +687,126 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun saveScanResultToHistory(parsed: ParsedQrContent) {
     viewModelScope.launch {
-      repository.saveScannedQr(parsed.title, parsed.detectedType, parsed.rawPayload)
-      refreshStorageUsage()
-      showToast("Saved to scan history")
+      runCatching {
+        repository.saveScannedQr(parsed.title, parsed.detectedType, parsed.rawPayload)
+        refreshStorageUsage()
+      }.onSuccess {
+        showToast("Saved to scan history")
+      }.onFailure {
+        showToast("Could not save to history", isError = true)
+      }
     }
   }
 
   // --- History & Collections ---
 
   fun openRecordResult(record: QrRecordEntity) {
-    val parsed = QrPayloadParser.parse(record.rawPayload)
+    val parsed = runCatching {
+      val base = QrPayloadParser.parse(record.rawPayload)
+      if (base.title.isBlank() && record.name.isNotBlank()) {
+        base.copy(title = record.name)
+      } else {
+        base
+      }
+    }.getOrElse {
+      ParsedQrContent(
+        detectedType = runCatching { record.typeEnum() }.getOrDefault(QrType.TEXT),
+        rawPayload = record.rawPayload,
+        title = record.name.ifBlank { "QR Code" },
+        summaryLines = listOf("Content" to record.rawPayload.take(120)),
+      )
+    }
     _scanState.update { it.copy(activeResult = parsed) }
   }
 
   fun toggleFavorite(record: QrRecordEntity) {
-    viewModelScope.launch { repository.toggleFavorite(record.id, record.isFavorite) }
+    viewModelScope.launch {
+      runCatching { repository.toggleFavorite(record.id, record.isFavorite) }
+        .onFailure { showToast("Could not update favorite", isError = true) }
+    }
   }
 
   fun renameRecord(id: Long, newName: String) {
     if (newName.isBlank()) return
     viewModelScope.launch {
-      repository.renameRecord(id, newName.trim())
-      showToast("Renamed")
+      runCatching { repository.renameRecord(id, newName.trim()) }
+        .onSuccess { showToast("Renamed") }
+        .onFailure { showToast("Could not rename QR", isError = true) }
     }
   }
 
   fun duplicateRecord(record: QrRecordEntity) {
     viewModelScope.launch {
-      repository.duplicateRecord(record)
-      refreshStorageUsage()
-      showToast("Duplicated")
+      runCatching {
+        repository.duplicateRecord(record)
+        refreshStorageUsage()
+      }.onSuccess {
+        showToast("Duplicated")
+      }.onFailure {
+        showToast("Could not duplicate QR", isError = true)
+      }
     }
   }
 
   fun deleteRecord(id: Long) {
     viewModelScope.launch {
-      repository.deleteRecord(id)
-      refreshStorageUsage()
-      showToast("Deleted")
+      runCatching {
+        repository.deleteRecord(id)
+        refreshStorageUsage()
+      }.onSuccess {
+        showToast("Deleted")
+      }.onFailure {
+        showToast("Could not delete QR", isError = true)
+      }
     }
   }
 
   fun createCollection(name: String) {
     if (name.isBlank()) return
     viewModelScope.launch {
-      repository.createCollection(name)
-      showToast("Collection created")
+      runCatching { repository.createCollection(name) }
+        .onSuccess { showToast("Collection created") }
+        .onFailure { showToast("Could not create collection", isError = true) }
     }
   }
 
   fun renameCollection(id: Long, name: String) {
     if (name.isBlank()) return
     viewModelScope.launch {
-      repository.renameCollection(id, name)
-      showToast("Collection renamed")
+      runCatching { repository.renameCollection(id, name) }
+        .onSuccess { showToast("Collection renamed") }
+        .onFailure { showToast("Could not rename collection", isError = true) }
     }
   }
 
   fun toggleCollectionFavorite(col: QrCollectionEntity) {
-    viewModelScope.launch { repository.toggleCollectionFavorite(col.id, col.isFavorite) }
+    viewModelScope.launch {
+      runCatching { repository.toggleCollectionFavorite(col.id, col.isFavorite) }
+        .onFailure { showToast("Could not update collection", isError = true) }
+    }
   }
 
   fun deleteCollection(id: Long) {
     viewModelScope.launch {
-      repository.deleteCollection(id)
-      showToast("Collection deleted")
+      runCatching { repository.deleteCollection(id) }
+        .onSuccess { showToast("Collection deleted") }
+        .onFailure { showToast("Could not delete collection", isError = true) }
     }
   }
 
   fun addQrToCollection(collectionId: Long, qrId: Long) {
     viewModelScope.launch {
-      repository.addQrToCollection(collectionId, qrId)
-      showToast("Added to collection")
+      runCatching { repository.addQrToCollection(collectionId, qrId) }
+        .onSuccess { showToast("Added to collection") }
+        .onFailure { showToast("Could not add to collection", isError = true) }
     }
   }
 
   fun removeQrFromCollection(collectionId: Long, qrId: Long) {
     viewModelScope.launch {
-      repository.removeQrFromCollection(collectionId, qrId)
-      showToast("Removed from collection")
+      runCatching { repository.removeQrFromCollection(collectionId, qrId) }
+        .onSuccess { showToast("Removed from collection") }
+        .onFailure { showToast("Could not remove from collection", isError = true) }
     }
   }
 

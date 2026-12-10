@@ -114,7 +114,8 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -622,7 +623,16 @@ private fun CameraScannerPreview(
     }
   }
 
-  val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+  val analysisExecutor = remember {
+    ThreadPoolExecutor(
+      1,
+      1,
+      0L,
+      TimeUnit.MILLISECONDS,
+      LinkedBlockingQueue(),
+      ThreadPoolExecutor.DiscardPolicy(),
+    )
+  }
   val scanner = remember {
     BarcodeScanning.getClient(
       BarcodeScannerOptions.Builder()
@@ -633,6 +643,7 @@ private fun CameraScannerPreview(
 
   var activeCamera by remember { mutableStateOf<Camera?>(null) }
   var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+  var activeAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
   var cameraError by remember { mutableStateOf<String?>(null) }
   var retryNonce by remember { mutableIntStateOf(0) }
   var tapFocusPoint by remember { mutableStateOf<Offset?>(null) }
@@ -653,11 +664,19 @@ private fun CameraScannerPreview(
     onDispose {
       isDisposed.set(true)
       try {
+        activeAnalysis?.clearAnalyzer()
+      } catch (_: Exception) {
+      }
+      activeAnalysis = null
+      try {
         boundProvider?.unbindAll()
       } catch (_: Exception) {
       }
       latestOnCameraBound(null)
-      analysisExecutor.shutdown()
+      try {
+        analysisExecutor.shutdownNow()
+      } catch (_: Exception) {
+      }
       try {
         scanner.close()
       } catch (_: Exception) {
@@ -712,9 +731,13 @@ private fun CameraScannerPreview(
         val mlKitUnavailable = AtomicBoolean(false)
         var reusableYBuffer = ByteArray(0)
 
+        activeAnalysis = analysis
         analysis.setAnalyzer(analysisExecutor) { imageProxy ->
           if (isDisposed.get() || latestPaused) {
-            imageProxy.close()
+            try {
+              imageProxy.close()
+            } catch (_: Exception) {
+            }
             return@setAnalyzer
           }
 
@@ -750,30 +773,39 @@ private fun CameraScannerPreview(
           fun dispatchDetected(values: List<String>) {
             val clean = values.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             if (clean.isNotEmpty() && !isDisposed.get() && !latestPaused) {
-              mainExecutor.execute {
-                if (!isDisposed.get() && !latestPaused) {
-                  latestOnCodesDetected(clean)
+              try {
+                mainExecutor.execute {
+                  if (!isDisposed.get() && !latestPaused) {
+                    latestOnCodesDetected(clean)
+                  }
                 }
+              } catch (_: Exception) {
               }
             }
           }
 
           fun runZxingFallback() {
             if (!hasYCopy || isDisposed.get() || latestPaused) return
-            val decoded = QrEngine.decodeYuvFrame(
-              yPlane = reusableYBuffer,
-              width = width,
-              height = height,
-              rowStride = rowStride,
-              tryInverted = true,
-            )
-            if (decoded.isNotEmpty()) {
-              dispatchDetected(decoded)
+            try {
+              val decoded = QrEngine.decodeYuvFrame(
+                yPlane = reusableYBuffer,
+                width = width,
+                height = height,
+                rowStride = rowStride,
+                tryInverted = true,
+              )
+              if (decoded.isNotEmpty()) {
+                dispatchDetected(decoded)
+              }
+            } catch (_: Exception) {
             }
           }
 
           if (mediaImage == null || mlKitUnavailable.get()) {
-            imageProxy.close()
+            try {
+              imageProxy.close()
+            } catch (_: Exception) {
+            }
             runZxingFallback()
             return@setAnalyzer
           }
@@ -781,34 +813,50 @@ private fun CameraScannerPreview(
           val inputImage = try {
             InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
           } catch (_: Exception) {
-            imageProxy.close()
+            try {
+              imageProxy.close()
+            } catch (_: Exception) {
+            }
             runZxingFallback()
             return@setAnalyzer
           }
 
-          scanner.process(inputImage)
-            .addOnSuccessListener(analysisExecutor) { barcodes ->
-              val rawValues = barcodes.mapNotNull { barcode ->
-                barcode.rawValue?.takeIf { it.isNotBlank() }
-                  ?: barcode.rawBytes?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() }
+          try {
+            scanner.process(inputImage)
+              .addOnSuccessListener(analysisExecutor) { barcodes ->
+                if (isDisposed.get()) return@addOnSuccessListener
+                val rawValues = barcodes.mapNotNull { barcode ->
+                  barcode.rawValue?.takeIf { it.isNotBlank() }
+                    ?: barcode.rawBytes?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() }
+                }
+                if (rawValues.isNotEmpty()) {
+                  dispatchDetected(rawValues)
+                } else {
+                  // ML Kit missed (e.g., inverted light-on-dark QR or low contrast) -> ZXing fallback
+                  runZxingFallback()
+                }
               }
-              if (rawValues.isNotEmpty()) {
-                dispatchDetected(rawValues)
-              } else {
-                // ML Kit missed (e.g., inverted light-on-dark QR or low contrast) -> ZXing fallback
+              .addOnFailureListener(analysisExecutor) {
+                if (isDisposed.get()) return@addOnFailureListener
+                // Play Services ML Kit module unavailable/offline -> seamlessly switch to on-device ZXing
+                mlKitUnavailable.set(true)
                 runZxingFallback()
               }
-            }
-            .addOnFailureListener(analysisExecutor) {
-              // Play Services ML Kit module unavailable/offline -> seamlessly switch to on-device ZXing
-              mlKitUnavailable.set(true)
-              runZxingFallback()
-            }
-            .addOnCompleteListener(analysisExecutor) {
+              .addOnCompleteListener {
+                try {
+                  imageProxy.close()
+                } catch (_: Exception) {
+                }
+              }
+          } catch (_: Exception) {
+            try {
               imageProxy.close()
+            } catch (_: Exception) {
             }
+          }
         }
 
+        if (isDisposed.get()) return@addListener
         cameraProvider.unbindAll()
         val camera = cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
         activeCamera = camera

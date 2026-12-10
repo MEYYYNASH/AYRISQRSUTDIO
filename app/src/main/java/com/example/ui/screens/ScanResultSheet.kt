@@ -171,7 +171,12 @@ fun ScanResultSheet(
           if (result.summaryLines.size > 1 || result.summaryLines.firstOrNull()?.second != result.rawPayload) {
             Spacer(Modifier.height(4.dp))
             Text("Raw payload", color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(result.rawPayload, color = palette.muted, fontSize = 12.sp)
+            val previewPayload = if (result.rawPayload.length > 1500) {
+              result.rawPayload.take(1500) + "…"
+            } else {
+              result.rawPayload
+            }
+            Text(previewPayload, color = palette.muted, fontSize = 12.sp)
           }
         }
       }
@@ -334,11 +339,19 @@ fun ScanResultSheet(
           label = strings.share,
           isPrimary = false,
           onClick = {
-            val intent = Intent(Intent.ACTION_SEND).apply {
-              type = "text/plain"
-              putExtra(Intent.EXTRA_TEXT, result.rawPayload)
+            try {
+              val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, result.rawPayload)
+              }
+              val chooser = Intent.createChooser(intent, strings.share)
+              if (context !is android.app.Activity) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+              context.startActivity(chooser)
+            } catch (_: Exception) {
+              onToast("No app found to share content")
             }
-            context.startActivity(Intent.createChooser(intent, strings.share))
           },
           modifier = Modifier.weight(1f),
         )
@@ -387,6 +400,9 @@ private fun ResultActionButton(
 }
 
 fun copyText(context: Context, label: String, text: String) {
-  val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-  cb.setPrimaryClip(ClipData.newPlainText(label, text))
+  try {
+    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    cb.setPrimaryClip(ClipData.newPlainText(label, text))
+  } catch (_: Exception) {
+  }
 }

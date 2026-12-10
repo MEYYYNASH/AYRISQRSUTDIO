@@ -16,9 +16,9 @@ android {
     applicationId = "com.aistudio.qrstudio.kxmqvr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 9
-    versionName = "1.1.5"
-    buildConfigField("String", "RELEASE_DATE", "\"2026-11-28\"")
+    versionCode = 10
+    versionName = "1.1.6"
+    buildConfigField("String", "RELEASE_DATE", "\"2026-12-10\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

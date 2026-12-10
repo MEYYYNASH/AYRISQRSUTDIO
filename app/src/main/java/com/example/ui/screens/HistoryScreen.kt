@@ -1,17 +1,13 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedContent
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,9 +19,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -67,9 +66,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -81,14 +80,12 @@ import com.example.data.CollectionWithItems
 import com.example.data.QrRecordEntity
 import com.example.data.QrRecordSource
 import com.example.ui.HistoryFilter
-import com.example.ui.components.QrMotion
 import com.example.ui.components.QrSharedKeys
 import com.example.ui.components.QrStaggeredReveal
 import com.example.ui.components.QrThumbnail
 import com.example.ui.components.qrPressFeedback
 import com.example.ui.components.qrSharedBounds
 import com.example.ui.localization.AppLanguage
-import com.example.ui.theme.EaseOutEasing
 import com.example.ui.theme.appStrings
 import com.example.ui.theme.isReducedMotion
 import com.example.ui.theme.qrCardBorder
@@ -118,6 +115,7 @@ fun HistoryScreen(
   onCreateQrClick: () -> Unit,
   onScanQrClick: () -> Unit,
   onScrollDirectionChanged: (Boolean) -> Unit,
+  onNavigateBack: () -> Unit = {},
 ) {
   val palette = qrPalette
   val strings = appStrings
@@ -157,6 +155,16 @@ fun HistoryScreen(
   var renameTarget by remember { mutableStateOf<QrRecordEntity?>(null) }
   var deleteTarget by remember { mutableStateOf<QrRecordEntity?>(null) }
   var collectionTarget by remember { mutableStateOf<QrRecordEntity?>(null) }
+
+  BackHandler {
+    when {
+      renameTarget != null -> renameTarget = null
+      deleteTarget != null -> deleteTarget = null
+      collectionTarget != null -> collectionTarget = null
+      searchQuery.isNotEmpty() -> onSearchChange("")
+      else -> onNavigateBack()
+    }
+  }
 
   val reducedMotion = isReducedMotion
 
@@ -340,7 +348,12 @@ fun HistoryScreen(
         if (collections.isEmpty()) {
           Text("Create a collection from Home -> Collections first.", color = palette.muted)
         } else {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Column(
+            modifier = Modifier
+              .heightIn(max = 280.dp)
+              .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
             collections.forEach { col ->
               Row(
                 modifier = Modifier
@@ -386,13 +399,22 @@ private fun HistoryRecordCard(
 ) {
   val palette = qrPalette
   val strings = appStrings
+  val view = LocalView.current
   var menuOpen by remember { mutableStateOf(false) }
   val dateStr = remember(record.updatedAt) {
-    SimpleDateFormat("MMM d, yyyy • HH:mm", Locale.getDefault()).format(Date(record.updatedAt))
+    try {
+      SimpleDateFormat("MMM d, yyyy • HH:mm", Locale.getDefault()).format(Date(record.updatedAt))
+    } catch (_: Exception) {
+      ""
+    }
   }
   val design = remember(record.designJson) { record.designConfig() }
 
   Surface(
+    onClick = {
+      view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+      onOpen()
+    },
     shape = RoundedCornerShape(18.dp),
     color = palette.card,
     border = qrCardBorder(),
@@ -400,7 +422,7 @@ private fun HistoryRecordCard(
       .widthIn(max = 600.dp)
       .fillMaxWidth()
       .qrCardElevation(RoundedCornerShape(18.dp), 6.dp)
-      .qrPressFeedback(onOpen),
+      .testTag("history_record_card_${record.id}"),
   ) {
     Row(
       modifier = Modifier.padding(12.dp),
